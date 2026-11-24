@@ -6,7 +6,10 @@ struct RepositoryView: View {
     @Environment(Preferences.self) private var preferences
     @Environment(\.scenePhase) private var scenePhase
     @State private var store: RepositoryStore
-    @State private var showProjectSwitcher = false
+    @AppStorage("sidebarWidth") private var savedSidebarWidth = 220.0
+    @State private var sidebarWidth: CGFloat?
+    @State private var dragStartWidth: CGFloat?
+    private let sidebarWidthRange: ClosedRange<CGFloat> = 190...320
 
     init(project: Project) {
         self.project = project
@@ -14,11 +17,12 @@ struct RepositoryView: View {
     }
 
     var body: some View {
-        HSplitView {
+        HStack(spacing: 0) {
             if store.sidebarVisible {
-                sidebar.frame(minWidth: 190, idealWidth: 220, maxWidth: 320)
+                sidebar.frame(width: currentSidebarWidth)
                     .background(.ultraThinMaterial)
                     .ignoresSafeArea(.container, edges: .top)
+                sidebarDivider
             }
             VStack(spacing: 0) {
                 Group {
@@ -57,7 +61,39 @@ struct RepositoryView: View {
         .alert(store.notice == nil ? "Git Operation Failed" : "Changes Need Attention", isPresented: Binding(get: { store.error != nil || store.notice != nil }, set: { if !$0 { store.error = nil; store.notice = nil } })) {
             Button("OK") { store.error = nil; store.notice = nil }
         } message: { Text(store.error ?? store.notice ?? "") }
+        .overlay(alignment: .topLeading) {
+            // With the sidebar hidden, anchor the switcher just below the traffic lights.
+            Color.clear.frame(width: 1, height: 1)
+                .padding(.leading, 44).padding(.top, preferences.windowFullScreen ? 8 : 40)
+                .popover(isPresented: Binding(get: { store.showProjectSwitcher && !store.sidebarVisible }, set: { store.showProjectSwitcher = $0 }), arrowEdge: .bottom) { ProjectSwitcherView() }
+                .allowsHitTesting(false)
+        }
         .focusedSceneValue(\.repositoryStore, store)
+    }
+
+    private var currentSidebarWidth: CGFloat {
+        sidebarWidth ?? min(max(savedSidebarWidth, sidebarWidthRange.lowerBound), sidebarWidthRange.upperBound)
+    }
+
+    private var sidebarDivider: some View {
+        Divider()
+            .ignoresSafeArea(.container, edges: .top)
+            .overlay {
+                Color.clear.frame(width: 8).contentShape(Rectangle())
+                    .pointerStyle(.columnResize)
+                    .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                        .onChanged { value in
+                            let start = dragStartWidth ?? currentSidebarWidth
+                            dragStartWidth = start
+                            sidebarWidth = min(max(start + value.translation.width, sidebarWidthRange.lowerBound), sidebarWidthRange.upperBound)
+                        }
+                        .onEnded { _ in
+                            if let sidebarWidth { savedSidebarWidth = sidebarWidth }
+                            sidebarWidth = nil
+                            dragStartWidth = nil
+                        })
+                    .ignoresSafeArea(.container, edges: .top)
+            }
     }
 
     private var sidebar: some View {
@@ -89,7 +125,7 @@ struct RepositoryView: View {
         }
         .listStyle(.sidebar)
         .safeAreaInset(edge: .top, spacing: 0) {
-            Button { showProjectSwitcher.toggle() } label: {
+            Button { store.showProjectSwitcher.toggle() } label: {
                 HStack(spacing: 10) {
                     ProjectIcon(project: project, size: 34)
                     VStack(alignment: .leading, spacing: 3) {
@@ -99,9 +135,9 @@ struct RepositoryView: View {
                     Spacer(minLength: 4)
                     Image(systemName: "chevron.up.chevron.down").font(.caption2).foregroundStyle(.tertiary)
                 }.padding(14).contentShape(Rectangle())
-            }.buttonStyle(.plain).padding(.top, preferences.windowFullScreen ? 0 : 52).help("Switch Project (⌘P)").keyboardShortcut("p")
+            }.buttonStyle(.plain).padding(.top, preferences.windowFullScreen ? 0 : 52).help("Switch Project (⌘P)")
                 .disabled(store.isBusy || store.isGenerating)
-                .popover(isPresented: $showProjectSwitcher, arrowEdge: .trailing) { ProjectSwitcherView() }
+                .popover(isPresented: Binding(get: { store.showProjectSwitcher && store.sidebarVisible }, set: { store.showProjectSwitcher = $0 }), arrowEdge: .trailing) { ProjectSwitcherView() }
                 .contextMenu { Button("Customise Project…") { library.editingProject = library.activeProject } }
         }
     }

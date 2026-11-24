@@ -75,6 +75,11 @@ struct RootView: View {
 struct RepositoryCommands: Commands {
     @FocusedValue(\.repositoryStore) private var store
     var body: some Commands {
+        CommandGroup(after: .newItem) {
+            Button("Switch Project…") { store?.showProjectSwitcher.toggle() }
+                .keyboardShortcut("p")
+                .disabled(store == nil || store?.isBusy == true || store?.isGenerating == true)
+        }
         CommandGroup(after: .sidebar) {
             Button("Toggle Sidebar") { store?.sidebarVisible.toggle() }
                 .keyboardShortcut("s", modifiers: [.command, .option]).disabled(store == nil)

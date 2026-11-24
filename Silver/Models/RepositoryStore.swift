@@ -13,6 +13,7 @@ final class RepositoryStore {
     let git: GitRepository
     var snapshot: RepositorySnapshot?
     var sidebarVisible = true
+    var showProjectSwitcher = false
     var section: RepositorySection = .changes
     var isBusy = false
     var error: String?
