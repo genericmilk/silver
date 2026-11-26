@@ -37,7 +37,7 @@ struct ProjectSwitcherView: View {
             }
             Divider()
             HStack {
-                Button("All Projects") { dismiss(); library.activeProject = nil }
+                Button("All Projects") { dismiss(); library.closeProject() }
                 Spacer()
                 Button("Open Repository…") { dismiss(); library.chooseRepository() }
             }.buttonStyle(.borderless).font(.callout).padding(12)

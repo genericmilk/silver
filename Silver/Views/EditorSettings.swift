@@ -37,7 +37,7 @@ struct EditorSettings: View {
                 }.font(Font(preferences.layout.codeNSFont)).padding(.vertical, 8)
             }
             Section("Commit Editor") {
-                Stepper("Description height: \(Int(preferences.layout.commitEditorHeight)) pt", value: $preferences.layout.commitEditorHeight, in: 60...160, step: 20)
+                Stepper("Description height: \(Int(preferences.layout.commitEditorHeight)) pt", value: $preferences.layout.commitEditorHeight, in: 60...300, step: 20)
             }
         }.formStyle(.grouped)
     }

@@ -7,9 +7,7 @@ struct RepositoryView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var store: RepositoryStore
     @AppStorage("sidebarWidth") private var savedSidebarWidth = 220.0
-    @State private var sidebarWidth: CGFloat?
-    @State private var dragStartWidth: CGFloat?
-    private let sidebarWidthRange: ClosedRange<CGFloat> = 190...320
+    private let sidebarWidthRange: ClosedRange<Double> = 180...420
 
     init(project: Project) {
         self.project = project
@@ -19,10 +17,14 @@ struct RepositoryView: View {
     var body: some View {
         HStack(spacing: 0) {
             if store.sidebarVisible {
-                sidebar.frame(width: currentSidebarWidth)
-                    .background(.ultraThinMaterial)
-                    .ignoresSafeArea(.container, edges: .top)
-                sidebarDivider
+                HStack(spacing: 0) {
+                    sidebar.frame(width: currentSidebarWidth)
+                        .background(.ultraThinMaterial)
+                        .ignoresSafeArea(.container, edges: .top)
+                    ResizeHandle(size: $savedSidebarWidth, range: sidebarWidthRange, defaultSize: 220)
+                        .ignoresSafeArea(.container, edges: .top)
+                }
+                .transition(.move(edge: .leading).combined(with: .opacity))
             }
             VStack(spacing: 0) {
                 Group {
@@ -32,12 +34,16 @@ struct RepositoryView: View {
                     case .branches: BranchesView(store: store)
                     }
                 }
+                .id(store.section)
+                .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 8)), removal: .opacity))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .frame(minWidth: 650, maxWidth: .infinity, maxHeight: .infinity)
-            .padding(.top, -preferences.titlebarInset)
             .ignoresSafeArea(.container, edges: .top)
         }
+        .animation(preferences.motion(.smooth(duration: 0.32)), value: store.sidebarVisible)
+        .animation(preferences.motion(.smooth(duration: 0.22)), value: store.section)
+        .background(FullScreenOnOpen(enabled: preferences.layout.fullScreenOnOpen))
         .navigationTitle(project.name)
         .toolbar { ToolbarSpacer(.flexible) }
         .toolbar(removing: .title)
@@ -45,8 +51,12 @@ struct RepositoryView: View {
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .ignoresSafeArea(.container, edges: .top)
         .task {
-            store.section = RepositorySection(rawValue: preferences.layout.defaultSection) ?? .changes
-            store.sidebarVisible = preferences.layout.sidebarInitiallyVisible
+            var opening = Transaction()
+            opening.disablesAnimations = true
+            withTransaction(opening) {
+                store.section = RepositorySection(rawValue: preferences.layout.defaultSection) ?? .changes
+                store.sidebarVisible = preferences.layout.sidebarInitiallyVisible
+            }
             await store.refresh()
         }
         .tint(preferences.layout.useProjectAccent ? project.color.color : preferences.accent.color)
@@ -72,28 +82,7 @@ struct RepositoryView: View {
     }
 
     private var currentSidebarWidth: CGFloat {
-        sidebarWidth ?? min(max(savedSidebarWidth, sidebarWidthRange.lowerBound), sidebarWidthRange.upperBound)
-    }
-
-    private var sidebarDivider: some View {
-        Divider()
-            .ignoresSafeArea(.container, edges: .top)
-            .overlay {
-                Color.clear.frame(width: 8).contentShape(Rectangle())
-                    .pointerStyle(.columnResize)
-                    .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .global)
-                        .onChanged { value in
-                            let start = dragStartWidth ?? currentSidebarWidth
-                            dragStartWidth = start
-                            sidebarWidth = min(max(start + value.translation.width, sidebarWidthRange.lowerBound), sidebarWidthRange.upperBound)
-                        }
-                        .onEnded { _ in
-                            if let sidebarWidth { savedSidebarWidth = sidebarWidth }
-                            sidebarWidth = nil
-                            dragStartWidth = nil
-                        })
-                    .ignoresSafeArea(.container, edges: .top)
-            }
+        min(max(savedSidebarWidth, sidebarWidthRange.lowerBound), sidebarWidthRange.upperBound)
     }
 
     private var sidebar: some View {
@@ -103,7 +92,11 @@ struct RepositoryView: View {
                     HStack {
                         Label(section.rawValue, systemImage: section.symbol)
                         Spacer()
-                        if section == .changes, !store.files.isEmpty { Text("\(store.files.count)").font(.caption).foregroundStyle(.secondary) }
+                        if section == .changes, !store.files.isEmpty {
+                            Text("\(store.files.count)").font(.caption).foregroundStyle(.secondary)
+                                .contentTransition(.numericText(value: Double(store.files.count)))
+                                .animation(preferences.motion(), value: store.files.count)
+                        }
                     }.tag(section)
                 }
             }

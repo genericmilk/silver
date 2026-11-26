@@ -508,3 +508,67 @@ private func mediaFixture(_ name: String) throws -> Data {
     #expect(WindowHeaderInsets(fullScreen: false, measuredTitlebar: -10).contentOverlap == 0)
     #expect(WindowHeaderInsets(fullScreen: false, measuredTitlebar: .nan).contentOverlap == 0)
 }
+
+@Test func commitPromptSummarisesEveryFileAndSharesTheBudget() {
+    let big = (1...2_000).map { "+let value\($0) = \($0)" }.joined(separator: "\n")
+    let diff = """
+    diff --git a/Sources/Login.swift b/Sources/Login.swift
+    new file mode 100644
+    --- /dev/null
+    +++ b/Sources/Login.swift
+    @@ -0,0 +1,2000 @@
+    \(big)
+    diff --git a/Sources/Session.swift b/Sources/Session.swift
+    --- a/Sources/Session.swift
+    +++ b/Sources/Session.swift
+    @@ -1,2 +1,2 @@
+    -var token = ""
+    +var token: String?
+    diff --git a/Old.swift b/Old.swift
+    deleted file mode 100644
+    --- a/Old.swift
+    +++ /dev/null
+    @@ -1 +0,0 @@
+    -struct Old {}
+    """
+    let files = CommitPrompt.files(in: diff)
+    #expect(files.map(\.path) == ["Sources/Login.swift", "Sources/Session.swift", "Old.swift"])
+    #expect(files[0].isNew && files[0].additions == 2_000)
+    #expect(files[1].additions == 1 && files[1].deletions == 1)
+    #expect(files[2].isDeleted && files[2].deletions == 1)
+    let prompt = CommitPrompt.user(diff: diff, limit: 2_000)
+    // The small files survive intact even though the first file alone exceeds the budget.
+    #expect(prompt.contains("+ var token: String?"))
+    #expect(prompt.contains("- struct Old {}"))
+    #expect(prompt.contains("more lines in this file not shown"))
+    #expect(prompt.contains("Sources/Login.swift (new +2000)"))
+    #expect(prompt.count < 3_000)
+}
+
+@Test func commitSummaryCleanupRemovesModelFormatting() {
+    #expect(CommitPrompt.clean(summary: "Summary: Add login flow") == "Add login flow")
+    #expect(CommitPrompt.clean(summary: "## **Add login flow**") == "Add login flow")
+    #expect(CommitPrompt.clean(summary: "`Fix crash`") == "Fix crash")
+}
+
+@Test func commitPromptListsDeclarationsAndRejectsUngroundedSummaries() {
+    let diff = """
+    diff --git a/Scene/HotelViewport.swift b/Scene/HotelViewport.swift
+    --- a/Scene/HotelViewport.swift
+    +++ b/Scene/HotelViewport.swift
+    @@ -1,4 +1,6 @@
+    -    func zoom(to room: Room) {
+    +    func zoom(to room: Room, animated: Bool) {
+    +    struct ViewportCamera {
+    +    // the class of problems this fixes
+    -    func legacyPan() {}
+    """
+    let file = CommitPrompt.files(in: diff)[0]
+    #expect(file.added == ["struct ViewportCamera"])
+    #expect(file.changed == ["func zoom"])
+    #expect(file.removed == ["func legacyPan"])
+    #expect(CommitPrompt.user(diff: diff, limit: 6_000).contains("adds struct ViewportCamera; changes func zoom; removes func legacyPan"))
+    #expect(!CommitPrompt.isGrounded(summary: "Add login controller and session handling", in: diff))
+    #expect(!CommitPrompt.isGrounded(summary: "Update files", in: diff))
+    #expect(CommitPrompt.isGrounded(summary: "Animate viewport zoom between rooms", in: diff))
+}

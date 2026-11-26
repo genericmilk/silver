@@ -4,12 +4,14 @@ struct HistoryView: View {
     @Bindable var store: RepositoryStore
     @Environment(Preferences.self) private var preferences
     var body: some View {
-        HSplitView {
+        ResizableSplit(autosave: "historyListWidth", defaultWidth: 350, range: 280...600, trailingMinWidth: 350) {
             VStack(spacing: 0) {
                 HStack {
                     Text("History").font(.headline)
                     Spacer()
                     Text("\(store.commits.count)").font(.caption).foregroundStyle(.secondary)
+                        .contentTransition(.numericText(value: Double(store.commits.count)))
+                        .animation(preferences.motion(), value: store.commits.count)
                 }.padding(16)
                 TextField("Search commits", text: $store.search).textFieldStyle(.roundedBorder).padding(.horizontal, 14).padding(.bottom, 12)
                 Divider()
@@ -42,14 +44,15 @@ struct HistoryView: View {
                     }.listStyle(.inset)
                 }
                 Text("Showing the latest 500 commits on this branch.").font(.caption2).foregroundStyle(.tertiary).padding(10)
-            }.frame(minWidth: 300, idealWidth: 350, maxWidth: 470)
+            }
+        } trailing: {
             Group {
                 if let commit = store.selectedCommit {
                     CommitDetailView(git: store.git, commit: commit).id(commit.id)
                 } else {
                     ContentUnavailableView("Select a Commit", systemImage: "clock", description: Text("Explore the changes that brought you here."))
                 }
-            }.frame(minWidth: 350, maxWidth: .infinity, maxHeight: .infinity)
+            }.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 }
@@ -93,10 +96,10 @@ struct CommitDetailView: View {
                 }.labelsHidden().frame(maxWidth: 280)
             }.padding(.horizontal, 16).padding(.vertical, 10)
             Divider()
-            if loading { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
-            else if let error { ContentUnavailableView("Unable to Load Commit", systemImage: "exclamationmark.triangle", description: Text(error)).frame(maxHeight: .infinity) }
+            if let error { ContentUnavailableView("Unable to Load Commit", systemImage: "exclamationmark.triangle", description: Text(error)).frame(maxHeight: .infinity) }
             else if let media { MediaComparisonView(comparison: media).id(selectedPath).frame(maxWidth: .infinity, maxHeight: .infinity) }
-            else { DiffView(text: diff).frame(maxWidth: .infinity, maxHeight: .infinity) }
+            else if loading && diff.isEmpty { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
+            else { DiffView(text: diff).frame(maxWidth: .infinity, maxHeight: .infinity).overlay(alignment: .topTrailing) { if loading { DelayedSpinner() } } }
         }
         .task {
             do {
@@ -108,10 +111,11 @@ struct CommitDetailView: View {
         .task(id: selectedPath) {
             loading = true
             error = nil
-            media = nil
+            if media != nil { media = nil; diff = "" }
             do {
                 if let file = files.first(where: { $0.path == selectedPath }), let comparison = await git.mediaComparison(commit: commit, file: file) {
                     guard !Task.isCancelled else { return }
+                    diff = ""
                     media = comparison
                     loading = false
                     return

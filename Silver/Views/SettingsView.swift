@@ -43,6 +43,7 @@ struct AppearanceSettings: View {
                     .frame(maxWidth: .infinity, alignment: .center).padding(.vertical, 8)
             }
             Section {
+                Toggle("Animate the interface", isOn: $preferences.layout.interfaceAnimations)
                 Toggle("Animate project icons", isOn: $preferences.layout.animateIcons)
                 Button("Reset Appearance & Workspace") { preferences.resetAppearance() }
             }

@@ -5,7 +5,6 @@ struct ProjectPickerView: View {
     @Environment(Preferences.self) private var preferences
     @State private var search = ""
     @State private var selected: UUID?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var projects: [Project] {
         let items = library.sortedProjects.filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) || $0.path.localizedCaseInsensitiveContains(search) }
@@ -17,14 +16,14 @@ struct ProjectPickerView: View {
             VStack(spacing: 0) {
                 Spacer()
                 AnimatedProjectIcon(symbol: "arrow.triangle.branch", color: preferences.accent, size: 88, image: AppIconRenderer.image)
-                    .frame(width: 88, height: 88).padding(.bottom, 24)
-                Text("Welcome to Silver").font(.largeTitle).fontWeight(.bold)
+                    .frame(width: 88, height: 88).padding(.bottom, 24).revealOnAppear()
+                Text("Welcome to Silver").font(.largeTitle).fontWeight(.bold).revealOnAppear(delay: 0.06)
                 Text("A home for your repositories.")
-                    .font(.title3).foregroundStyle(.secondary).padding(.top, 6)
+                    .font(.title3).foregroundStyle(.secondary).padding(.top, 6).revealOnAppear(delay: 0.12)
                 VStack(spacing: 14) {
-                    action("Open a Repository…", symbol: "folder", shortcut: "⌘O", action: library.chooseRepository)
-                    action("Clone a Repository…", symbol: "square.and.arrow.down", action: { library.showClone = true })
-                    action("Create a Repository…", symbol: "plus.square", action: library.createRepository)
+                    action("Open a Repository…", symbol: "folder", shortcut: "⌘O", action: library.chooseRepository).revealOnAppear(delay: 0.2)
+                    action("Clone a Repository…", symbol: "square.and.arrow.down", action: { library.showClone = true }).revealOnAppear(delay: 0.26)
+                    action("Create a Repository…", symbol: "plus.square", action: library.createRepository).revealOnAppear(delay: 0.32)
                 }.padding(.top, 38).frame(width: 246)
                 Spacer()
             }
@@ -82,6 +81,7 @@ struct ProjectPickerView: View {
 
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .revealOnAppear(delay: 0.1)
             .background(.background.secondary)
         }
         .navigationTitle("Silver")
@@ -92,7 +92,7 @@ struct ProjectPickerView: View {
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .ignoresSafeArea(.container, edges: .top)
         .disabled(library.isOpening)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: library.projects.count)
+        .animation(preferences.motion(.easeInOut(duration: 0.2)), value: library.projects.count)
     }
 
     private func openFirstProject() {

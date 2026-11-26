@@ -41,7 +41,7 @@ Silver opens to a project library, not an empty window. Pin the repositories you
 
 ## Commit messages, written for you
 
-Press **Write** and Silver drafts a summary and description from the files you've checked. By default it uses Apple Intelligence through the on-device Foundation Models framework, so **your code never leaves your Mac**. The draft is just a starting point: edit it, rewrite it, or ignore it.
+Press **Write** and Silver drafts a summary and description from the files you've checked. It describes what the change does, like "Add login controller and session handling", rather than listing the files it touches. By default it uses Apple Intelligence through the on-device Foundation Models framework, so **your code never leaves your Mac**. The draft is just a starting point: edit it, rewrite it, or ignore it.
 
 You can switch to **Claude**, **OpenAI** or **OpenRouter** with your own API key if you like. Keys are stored in the macOS Keychain, and nothing is sent until you choose Write.
 
@@ -98,13 +98,13 @@ Discard one file or everything. The confirmation tells you exactly what will be 
 <td valign="top">
 
 ### Aa Make it yours
-Light or dark, nine accent colours, interface and code fonts, density, diff palettes, line spacing. Every option sits in a standard Settings window.
+Light or dark, nine accent colours, interface and code fonts, density, diff palettes, line spacing. Every option sits in a standard Settings window, and Silver remembers how wide you like the sidebar and each pane.
 
 </td>
 <td valign="top">
 
 ### ⌘ Keyboard first
-The actions you use most have shortcuts, including commit, refresh and switching projects. Silver follows the macOS conventions you already know, in a window or in full screen.
+The actions you use most have shortcuts, including commit, refresh and switching projects. Silver follows the macOS conventions you already know, in a window or in full screen, and can go full screen whenever you open a project.
 
 </td>
 </tr>
@@ -176,8 +176,8 @@ The tests use disposable local repositories and a local bare remote, so they nee
 - Checking a file in Changes doesn't touch the Git index. Commit includes only the checked files and keeps excluded staged and unstaged changes intact.
 - Merge commits are compared against their first parent.
 - Imported project images are stored as small PNGs in Application Support, so moving the original doesn't break the icon.
-- Provider requests follow the [Apple Foundation Models](https://developer.apple.com/documentation/foundationmodels/generating-content-and-performing-tasks-with-foundation-models), [Claude Messages](https://platform.claude.com/docs/en/api/messages/create), [OpenAI Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create) and [OpenRouter Chat Completions](https://openrouter.ai/docs/api/api-reference/chat/send-chat-completion-request) interfaces. Model identifiers can be edited in Settings, and long diffs are truncated to fit the model's context.
-- Project icons get a short Core Animation spring on arrival and hover, which respects Reduce Motion.
+- Provider requests follow the [Apple Foundation Models](https://developer.apple.com/documentation/foundationmodels/generating-content-and-performing-tasks-with-foundation-models), [Claude Messages](https://platform.claude.com/docs/en/api/messages/create), [OpenAI Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create) and [OpenRouter Chat Completions](https://openrouter.ai/docs/api/api-reference/chat/send-chat-completion-request) interfaces. Model identifiers can be edited in Settings, and long diffs are shortened file by file so every checked file fits in the model's context.
+- Project icons spring on arrival and hover, diffs cross-fade with a Core Animation transition, and each commit fires a small `CAEmitterLayer` burst. All motion can be turned off in Settings and respects Reduce Motion.
 
 </details>
 

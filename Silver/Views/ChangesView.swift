@@ -4,8 +4,9 @@ struct ChangesView: View {
     @Bindable var store: RepositoryStore
     @Environment(Preferences.self) private var preferences
     @Environment(LibraryStore.self) private var library
+    @State private var justCommitted = false
     var body: some View {
-        HSplitView {
+        ResizableSplit(autosave: "changesListWidth", defaultWidth: 340, range: 280...560, trailingMinWidth: 350) {
             VStack(spacing: 0) {
                 HStack {
                     Text("Changes").font(.headline)
@@ -45,17 +46,27 @@ struct ChangesView: View {
                             )).toggleStyle(.checkbox)
                             Spacer()
                             Text("\(store.checkedFiles.count) of \(store.files.count)").font(.caption).foregroundStyle(.secondary)
+                                .contentTransition(.numericText(value: Double(store.checkedFiles.count)))
+                                .animation(preferences.motion(), value: store.checkedFiles.count)
                         }.padding(.horizontal, 16).padding(.vertical, 10).disabled(store.isBusy || store.isGenerating)
                         List(selection: $store.selectedFileID) {
                             ForEach(store.files) { file in fileRow(file) }
                         }.listStyle(.inset)
+                            .animation(preferences.motion(), value: store.files.map(\.id))
                     }
                 }
-                Divider()
+                ResizeHandle(axis: .vertical, size: Binding(get: { preferences.layout.commitEditorHeight }, set: { preferences.layout.commitEditorHeight = $0 }), range: 60...300, defaultSize: 80, growsTowardStart: true)
                 commitComposer.fixedSize(horizontal: false, vertical: true).layoutPriority(1)
             }
-            .frame(minWidth: 300, idealWidth: 340, maxWidth: 430)
-            WorkingDiffView(store: store).frame(minWidth: 350, maxWidth: .infinity, maxHeight: .infinity)
+        } trailing: {
+            WorkingDiffView(store: store).frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .onChange(of: store.commitsMade) {
+            withAnimation(preferences.motion(.spring(duration: 0.4, bounce: 0.3))) { justCommitted = true }
+            Task {
+                try? await Task.sleep(for: .seconds(1.8))
+                withAnimation(preferences.motion(.easeOut(duration: 0.3))) { justCommitted = false }
+            }
         }
         .confirmationDialog(store.pendingDiscard?.title ?? "Discard changes?", isPresented: Binding(get: { store.pendingDiscard != nil }, set: { if !$0 { store.pendingDiscard = nil } }), titleVisibility: .visible, presenting: store.pendingDiscard) { request in
             Button("Discard Changes", role: .destructive) { Task { await store.discard(request) } }
@@ -65,16 +76,22 @@ struct ChangesView: View {
 
     private var repositoryActions: some View {
         HStack(spacing: 9) {
-            Button { Task { await store.perform("Fetching…") { try await store.git.fetch(); try await store.reload() } } } label: { Image(systemName: "arrow.triangle.2.circlepath") }
-                .help("Fetch")
-            Button { Task { await store.perform("Pulling…") { try await store.git.pull(); try await store.reload() } } } label: { Image(systemName: "arrow.down") }
-                .help("Pull")
-            Button { Task { await store.perform("Pushing…") { try await store.git.push(); try await store.reload() } } } label: { Image(systemName: "arrow.up") }
-                .help("Push")
-            Button { Task { await store.refresh() } } label: { Image(systemName: "arrow.clockwise") }
-                .help("Refresh").keyboardShortcut("r")
+            Button { Task { await store.perform("Fetching…") { try await store.git.fetch(); try await store.reload() } } } label: {
+                Image(systemName: "arrow.triangle.2.circlepath").symbolEffect(.rotate, isActive: animating("Fetching…"))
+            }.help("Fetch")
+            Button { Task { await store.perform("Pulling…") { try await store.git.pull(); try await store.reload() } } } label: {
+                Image(systemName: "arrow.down").symbolEffect(.pulse, isActive: animating("Pulling…"))
+            }.help("Pull")
+            Button { Task { await store.perform("Pushing…") { try await store.git.push(); try await store.reload() } } } label: {
+                Image(systemName: "arrow.up").symbolEffect(.pulse, isActive: animating("Pushing…"))
+            }.help("Push")
+            Button { Task { await store.refresh() } } label: {
+                Image(systemName: "arrow.clockwise").symbolEffect(.rotate, isActive: animating("Refreshing…"))
+            }.help("Refresh").keyboardShortcut("r")
         }.buttonStyle(.borderless).controlSize(.small).disabled(store.isBusy || store.isGenerating)
     }
+
+    private func animating(_ activity: String) -> Bool { preferences.animationsEnabled && store.isBusy && store.activity == activity }
 
     private func fileRow(_ file: GitFile) -> some View {
         HStack(spacing: 8) {
@@ -113,7 +130,13 @@ struct ChangesView: View {
                 Text("Commit").font(.headline)
                 Spacer()
                 if store.isGenerating { ProgressView().controlSize(.small) }
-                Button { Task { await store.generate(using: preferences) } } label: { Label("Write", systemImage: "sparkles") }
+                Button { Task { await store.generate(using: preferences) } } label: {
+                    Label {
+                        Text("Write")
+                    } icon: {
+                        Image(systemName: "sparkles").symbolEffect(.variableColor.iterative, isActive: store.isGenerating && preferences.animationsEnabled)
+                    }
+                }
                     .controlSize(.small)
                     .disabled(store.checkedFiles.isEmpty || store.isGenerating || store.isBusy)
                     .help("Write a commit message with \(preferences.provider.name)")
@@ -135,9 +158,22 @@ struct ChangesView: View {
                     .font(.caption2).foregroundStyle(.secondary)
             }
             HStack {
-                Text("\(store.checkedFiles.count) selected").font(.caption).foregroundStyle(.secondary)
+                Group {
+                    if justCommitted {
+                        Label("Committed", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                            .transition(.push(from: .bottom))
+                    } else {
+                        Text("\(store.checkedFiles.count) selected").foregroundStyle(.secondary)
+                            .transition(.push(from: .bottom))
+                    }
+                }.font(.caption)
                 Spacer()
                 Button("Commit") { Task { await store.commit() } }.buttonStyle(.borderedProminent)
+                    .overlay {
+                        ParticleBurst(trigger: store.commitsMade, color: ((preferences.layout.useProjectAccent ? library.activeProject?.color : nil) ?? preferences.accent).nsColor, enabled: preferences.animationsEnabled)
+                            .frame(width: 240, height: 180)
+                            .allowsHitTesting(false)
+                    }
                     .keyboardShortcut(.return, modifiers: .command)
                     .disabled(store.checkedFiles.isEmpty || store.summary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || store.isBusy || store.isGenerating || store.files.contains(where: \.isConflicted))
             }
@@ -168,10 +204,11 @@ struct WorkingDiffView: View {
                 }.font(.callout).padding(.horizontal, 14).frame(height: 52)
                     .contentShape(Rectangle()).simultaneousGesture(WindowDragGesture())
                 Divider()
-                if loading { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
-                else if let error { ContentUnavailableView("Unable to Show Changes", systemImage: "exclamationmark.triangle", description: Text(error)) }
+                if let error { ContentUnavailableView("Unable to Show Changes", systemImage: "exclamationmark.triangle", description: Text(error)) }
                 else if let media { MediaComparisonView(comparison: media).id(identity) }
-                else { DiffView(text: text) }
+                else if loading && text.isEmpty { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
+                // The previous diff stays up while the next one loads, then cross-fades in.
+                else { DiffView(text: text).overlay(alignment: .topTrailing) { if loading { DelayedSpinner() } } }
             } else {
                 ContentUnavailableView("Select a File", systemImage: "doc.text.magnifyingglass", description: Text("Review changes before your next commit."))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -181,11 +218,12 @@ struct WorkingDiffView: View {
             guard let file = store.selectedFile else { return }
             loading = true
             error = nil
-            media = nil
+            if media != nil { media = nil; text = "" }
             do {
                 let comparison = await store.git.mediaComparison(file: file)
                 guard !Task.isCancelled else { return }
                 if let comparison {
+                    text = ""
                     media = comparison
                     loading = false
                     return
@@ -201,4 +239,17 @@ struct WorkingDiffView: View {
 
 func fileMediaSymbol(_ path: String) -> String {
     switch MediaKind.detect(path: path) { case .image: "photo"; case .audio: "waveform"; case nil: "doc.text" }
+}
+
+/// A small spinner that only appears when loading takes long enough to notice.
+struct DelayedSpinner: View {
+    @State private var visible = false
+    var body: some View {
+        ProgressView().controlSize(.small).padding(10)
+            .opacity(visible ? 1 : 0)
+            .task {
+                try? await Task.sleep(for: .milliseconds(250))
+                withAnimation(.easeIn(duration: 0.15)) { visible = true }
+            }
+    }
 }

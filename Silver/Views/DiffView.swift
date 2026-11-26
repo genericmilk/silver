@@ -1,3 +1,4 @@
+import QuartzCore
 import SwiftUI
 
 struct DiffView: View {
@@ -20,6 +21,7 @@ private final class DiffContainerView: NSView {
     var split = false { didSet { needsLayout = true } }
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
+        wantsLayer = true
         divider.boxType = .separator
         addSubview(left); addSubview(right); addSubview(divider)
     }
@@ -100,8 +102,25 @@ private struct DiffTableView: NSViewRepresentable {
         if restructure { c.configureColumns() }
         c.rebuild()
         if newSource {
-            for scroll in [container.left, container.right] { scroll.contentView.scroll(to: .zero); scroll.reflectScrolledClipView(scroll.contentView) }
+            for scroll in [container.left, container.right] {
+                scroll.contentView.scroll(to: .zero)
+                scroll.reflectScrolledClipView(scroll.contentView)
+                // After layout, settle on the true top so the first line clears the column header.
+                DispatchQueue.main.async { [weak scroll] in
+                    guard let scroll else { return }
+                    scroll.contentView.scroll(to: NSPoint(x: 0, y: -scroll.contentView.contentInsets.top))
+                    scroll.reflectScrolledClipView(scroll.contentView)
+                }
+            }
+            if c.hasShownContent, preferences.animationsEnabled {
+                let fade = CATransition()
+                fade.type = .fade
+                fade.duration = 0.18
+                fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                container.layer?.add(fade, forKey: "diffContent")
+            }
         }
+        c.hasShownContent = true
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -115,6 +134,7 @@ private struct DiffTableView: NSViewRepresentable {
         private var syncing = false
         let observations = DiffBoundsObservers()
         var source: String?
+        var hasShownContent = false
         var options = AppearanceOptions()
         var split = false
         var numbers = true

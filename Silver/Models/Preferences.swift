@@ -93,12 +93,15 @@ final class Preferences {
         provider = AIProvider(rawValue: defaults.string(forKey: "provider") ?? "apple") ?? .apple
         models = defaults.dictionary(forKey: "models") as? [String: String] ?? [:]
         instruction = defaults.string(forKey: "commitInstruction") ?? "Use an imperative summary. Keep it under 72 characters. Explain the reason for the change in the description."
-        layout = defaults.data(forKey: "layoutOptions").flatMap { try? JSONDecoder().decode(AppearanceOptions.self, from: $0) } ?? AppearanceOptions()
+        layout = defaults.data(forKey: "layoutOptions").flatMap(AppearanceOptions.decode) ?? AppearanceOptions()
     }
     var model: String {
         get { models[provider.rawValue] ?? provider.defaultModel }
         set { models[provider.rawValue] = newValue }
     }
+    /// Interface motion is on unless the user turned it off here or asked macOS to reduce motion.
+    var animationsEnabled: Bool { layout.interfaceAnimations && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    func motion(_ animation: Animation = .smooth(duration: 0.28)) -> Animation? { animationsEnabled ? animation : nil }
     func updateDockIcon() {
         NSApplication.shared.applicationIconImage = AppIconRenderer.image
     }

@@ -28,7 +28,7 @@ struct SilverApp: App {
                 Button("Clone Repository…") { library.showClone = true }.keyboardShortcut("o", modifiers: [.command, .shift])
                 Button("New Repository…", action: library.createRepository).keyboardShortcut("n")
                 Divider()
-                Button("Project Library") { library.activeProject = nil }.keyboardShortcut("l", modifiers: [.command, .shift])
+                Button("Project Library") { library.closeProject() }.keyboardShortcut("l", modifiers: [.command, .shift])
                     .disabled(library.activeProject == nil)
             }
         }
@@ -47,8 +47,10 @@ struct RootView: View {
         Group {
             if let project = library.activeProject {
                 RepositoryView(project: project).id(project.id)
+                    .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.985)), removal: .opacity))
             } else {
                 ProjectPickerView()
+                    .transition(.opacity)
             }
         }
         .background(WindowContentLayout())
@@ -81,7 +83,7 @@ struct RepositoryCommands: Commands {
                 .disabled(store == nil || store?.isBusy == true || store?.isGenerating == true)
         }
         CommandGroup(after: .sidebar) {
-            Button("Toggle Sidebar") { store?.sidebarVisible.toggle() }
+            Button(store?.sidebarVisible == false ? "Show Sidebar" : "Hide Sidebar") { store?.sidebarVisible.toggle() }
                 .keyboardShortcut("s", modifiers: [.command, .option]).disabled(store == nil)
         }
     }

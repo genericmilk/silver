@@ -55,8 +55,12 @@ final class LibraryStore {
         var project = value
         project.lastOpened = Date()
         update(project)
-        withAnimation(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? nil : .easeInOut(duration: 0.2)) { activeProject = project }
+        withAnimation(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? nil : .smooth(duration: 0.3)) { activeProject = project }
         NSDocumentController.shared.noteNewRecentDocumentURL(project.url)
+    }
+
+    func closeProject() {
+        withAnimation(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? nil : .smooth(duration: 0.3)) { activeProject = nil }
     }
 
     func chooseRepository() {

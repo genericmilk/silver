@@ -31,6 +31,8 @@ final class RepositoryStore {
     var selection = ChangeSelection()
     var pendingBranch: GitBranch?
     var notice: String?
+    /// Counts successful commits so views can celebrate each one.
+    var commitsMade = 0
 
     init(url: URL) {
         git = GitRepository(url: url)
@@ -96,6 +98,7 @@ final class RepositoryStore {
             catch { try? await self.reload(); throw error }
             self.summary = ""
             self.commitBody = ""
+            self.commitsMade += 1
             try await self.reload()
         }
     }

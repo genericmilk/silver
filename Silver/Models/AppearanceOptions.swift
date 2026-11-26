@@ -24,6 +24,18 @@ struct AppearanceOptions: Codable, Equatable {
     var useProjectAccent = false
     var commitEditorHeight = 80.0
     var animateIcons = true
+    var interfaceAnimations = true
+    var fullScreenOnOpen = false
+
+    /// Decodes saved options, filling any keys added since they were saved with defaults
+    /// so a new setting never resets the rest of the user's choices.
+    static func decode(_ data: Data) -> AppearanceOptions? {
+        guard let stored = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let defaultsData = try? JSONEncoder().encode(AppearanceOptions()),
+              let defaults = (try? JSONSerialization.jsonObject(with: defaultsData)) as? [String: Any],
+              let merged = try? JSONSerialization.data(withJSONObject: defaults.merging(stored) { _, saved in saved }) else { return nil }
+        return try? JSONDecoder().decode(AppearanceOptions.self, from: merged)
+    }
 
     var fontDesign: Font.Design {
         switch interfaceFont { case "rounded": .rounded; case "serif": .serif; case "monospaced": .monospaced; default: .default }

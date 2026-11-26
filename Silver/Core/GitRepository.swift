@@ -75,11 +75,13 @@ public struct GitRepository: Sendable {
     }
 
     public func selectedDiff(files: [GitFile]) async throws -> String {
+        // Every selected file is included (each capped) so the commit writer sees the whole
+        // change; CommitPrompt shares the model's budget between them.
         var output = ""
         for file in files {
             let patch = try await changesDiff(file: file, context: 3)
-            output += patch + "\n"
-            if output.count > 40_000 { break }
+            output += String(patch.prefix(20_000)) + "\n"
+            if output.count > 400_000 { break }
         }
         return output
     }
