@@ -181,8 +181,3 @@ The tests use disposable local repositories and local bare remotes, so they need
 
 </details>
 
-<br>
-
-<div align="center">
-<sub>Made for the Mac, with care.</sub>
-</div>
