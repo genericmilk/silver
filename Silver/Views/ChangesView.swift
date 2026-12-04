@@ -72,6 +72,57 @@ struct ChangesView: View {
             Button("Discard Changes", role: .destructive) { Task { await store.discard(request) } }
             Button("Cancel", role: .cancel) { }
         } message: { request in Text(request.message) }
+        .confirmationDialog(store.pendingRecovery?.title ?? "Files are missing", isPresented: Binding(get: { store.pendingRecovery != nil }, set: { if !$0 { store.pendingRecovery = nil } }), titleVisibility: .visible, presenting: store.pendingRecovery) { recovery in
+            if recovery.others > 0 {
+                Button(recovery.skipTitle) { Task { await store.resolve(recovery, with: .skip) } }
+            }
+            if !recovery.tracked.isEmpty {
+                Button(recovery.deletionTitle) { Task { await store.resolve(recovery, with: .commitDeletion) } }
+                Button(recovery.restoreTitle) { Task { await store.resolve(recovery, with: .restore) } }
+            }
+            Button("Refresh Changes") { Task { await store.resolve(recovery, with: .refresh) } }
+            Button("Cancel", role: .cancel) { }
+        } message: { recovery in Text(recovery.message) }
+        .confirmationDialog("Publish “\(store.snapshot?.branch ?? "this branch")”?", isPresented: Binding(get: { store.pendingPublish != nil }, set: { if !$0 { store.pendingPublish = nil } }), titleVisibility: .visible, presenting: store.pendingPublish) { _ in
+            Button("Publish & Push") { Task { await store.publishBranch() } }
+            Button("Cancel", role: .cancel) { }
+        } message: { remote in Text("This branch isn’t on a remote yet. Silver can push it to \(remote) and track it from now on.") }
+    }
+
+    private var canCommit: Bool {
+        !store.checkedFiles.isEmpty && !store.summary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !store.isBusy && !store.isGenerating && !store.files.contains(where: \.isConflicted)
+    }
+
+    private func commit(push: Bool) {
+        guard canCommit else { return }
+        Task { await store.commit(push: push, publish: preferences.layout.publishBranchesOnPush) }
+    }
+
+    /// The commit button follows the Committing settings: its main action, and optionally the
+    /// other action in a menu beside it. ⌘↩ and ⇧⌘↩ always run the main and other action.
+    @ViewBuilder private var commitButton: some View {
+        let pushes = preferences.layout.commitPushes
+        let title = pushes ? "Commit & Push" : "Commit"
+        Group {
+            if preferences.layout.showAlternateCommitAction {
+                Menu {
+                    Button(pushes ? "Commit" : "Commit & Push") { commit(push: !pushes) }
+                } label: { Text(title) } primaryAction: { commit(push: pushes) }
+                    .menuStyle(.button).fixedSize()
+            } else {
+                Button(title) { commit(push: pushes) }
+            }
+        }
+        .buttonStyle(.borderedProminent)
+        .disabled(!canCommit)
+        .help(pushes ? "Commit and push (⌘↩). Commit only (⇧⌘↩)." : "Commit (⌘↩). Commit and push (⇧⌘↩).")
+        .background {
+            // Invisible buttons carry the shortcuts so they work whichever form the button takes.
+            Group {
+                Button("") { commit(push: pushes) }.keyboardShortcut(.return, modifiers: .command)
+                Button("") { commit(push: !pushes) }.keyboardShortcut(.return, modifiers: [.command, .shift])
+            }.opacity(0).allowsHitTesting(false).accessibilityHidden(true).disabled(!canCommit)
+        }
     }
 
     private var repositoryActions: some View {
@@ -82,7 +133,7 @@ struct ChangesView: View {
             Button { Task { await store.perform("Pulling…") { try await store.git.pull(); try await store.reload() } } } label: {
                 Image(systemName: "arrow.down").symbolEffect(.pulse, isActive: animating("Pulling…"))
             }.help("Pull")
-            Button { Task { await store.perform("Pushing…") { try await store.git.push(); try await store.reload() } } } label: {
+            Button { Task { await store.push(publish: preferences.layout.publishBranchesOnPush) } } label: {
                 Image(systemName: "arrow.up").symbolEffect(.pulse, isActive: animating("Pushing…"))
             }.help("Push")
             Button { Task { await store.refresh() } } label: {
@@ -160,7 +211,7 @@ struct ChangesView: View {
             HStack {
                 Group {
                     if justCommitted {
-                        Label("Committed", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                        Label(store.lastCommitPushed ? "Committed & Pushed" : "Committed", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
                             .transition(.push(from: .bottom))
                     } else {
                         Text("\(store.checkedFiles.count) selected").foregroundStyle(.secondary)
@@ -168,14 +219,12 @@ struct ChangesView: View {
                     }
                 }.font(.caption)
                 Spacer()
-                Button("Commit") { Task { await store.commit() } }.buttonStyle(.borderedProminent)
+                commitButton
                     .overlay {
                         ParticleBurst(trigger: store.commitsMade, color: ((preferences.layout.useProjectAccent ? library.activeProject?.color : nil) ?? preferences.accent).nsColor, enabled: preferences.animationsEnabled)
                             .frame(width: 240, height: 180)
                             .allowsHitTesting(false)
                     }
-                    .keyboardShortcut(.return, modifiers: .command)
-                    .disabled(store.checkedFiles.isEmpty || store.summary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || store.isBusy || store.isGenerating || store.files.contains(where: \.isConflicted))
             }
         }.padding(16).disabled(store.isBusy || store.isGenerating)
     }

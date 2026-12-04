@@ -33,6 +33,12 @@ final class RepositoryStore {
     var notice: String?
     /// Counts successful commits so views can celebrate each one.
     var commitsMade = 0
+    /// Whether the most recent commit also reached the remote.
+    var lastCommitPushed = false
+    /// Selected files went missing before a commit, and the user picks how to carry on.
+    var pendingRecovery: CommitRecovery?
+    /// The branch has no upstream and the user is asked whether to publish it to this remote.
+    var pendingPublish: String?
 
     init(url: URL) {
         git = GitRepository(url: url)
@@ -91,16 +97,89 @@ final class RepositoryStore {
             try await self.reload()
         }
     }
-    func commit() async {
+    /// Commits the checked files. Files that vanished since the last refresh are caught first,
+    /// so the user can choose how to handle them instead of the commit failing.
+    func commit(push: Bool = false, publish: Bool = true) async {
+        guard !checkedFiles.isEmpty, !isBusy else { return }
+        let options = CommitRecovery.Options(push: push, publish: publish)
+        let vanished = (try? await git.vanishedFiles(checkedFiles)) ?? []
+        if !vanished.isEmpty {
+            pendingRecovery = CommitRecovery(files: vanished, others: checkedFiles.count - vanished.count, options: options)
+            return
+        }
+        await performCommit(options)
+    }
+
+    private func performCommit(_ options: CommitRecovery.Options) async {
         guard !checkedFiles.isEmpty else { return }
-        await perform("Committing…") {
-            do { try await self.git.commit(files: self.checkedFiles, summary: self.summary, body: self.commitBody) }
-            catch { try? await self.reload(); throw error }
+        await perform(options.push ? "Committing & pushing…" : "Committing…") {
+            let files = self.checkedFiles
+            do { try await self.git.commit(files: files, summary: self.summary, body: self.commitBody) }
+            catch {
+                try? await self.reload()
+                if let file = await self.git.vanishedFile(from: error) {
+                    self.pendingRecovery = CommitRecovery(files: [file], others: files.count(where: { $0.path != file.path }), options: options)
+                    return
+                }
+                throw error
+            }
             self.summary = ""
             self.commitBody = ""
+            self.lastCommitPushed = false
             self.commitsMade += 1
             try await self.reload()
+            guard options.push else { return }
+            self.activity = "Pushing…"
+            do {
+                if try await self.pushBranch(publish: options.publish) { self.lastCommitPushed = true }
+            } catch {
+                try? await self.reload()
+                throw GitFailure("Your commit was saved, but it couldn’t be pushed.\n\n" + error.localizedDescription)
+            }
+            try await self.reload()
         }
+    }
+
+    func resolve(_ recovery: CommitRecovery, with method: CommitRecovery.Method) async {
+        pendingRecovery = nil
+        switch method {
+        case .skip:
+            for file in recovery.files { selection.set(file.path, checked: false) }
+            await performCommit(recovery.options)
+        case .commitDeletion:
+            // Tracked files are staged as deletions; new files that vanished have nothing to commit.
+            for file in recovery.files where !file.trackedInHead { selection.set(file.path, checked: false) }
+            await performCommit(recovery.options)
+        case .restore:
+            await perform("Restoring…") {
+                try await self.git.restoreFromHead(recovery.tracked)
+                try await self.reload()
+            }
+        case .refresh:
+            await refresh()
+        }
+    }
+
+    func push(publish: Bool) async {
+        await perform("Pushing…") {
+            _ = try await self.pushBranch(publish: publish)
+            try await self.reload()
+        }
+    }
+
+    func publishBranch() async {
+        await perform("Pushing…") {
+            try await self.git.publish()
+            try await self.reload()
+        }
+    }
+
+    /// Pushes, publishing a branch that has no upstream yet. Returns false when it asks the user first.
+    private func pushBranch(publish: Bool) async throws -> Bool {
+        guard await git.upstream() == nil else { try await git.push(); return true }
+        if publish { try await git.publish(); return true }
+        pendingPublish = try await git.publishRemote()
+        return false
     }
     func discard(_ request: DiscardRequest) async {
         await perform("Discarding changes…") {
@@ -152,4 +231,35 @@ struct DiscardRequest {
     var message: String {
         (includingStaged ? "Staged and unstaged changes will be discarded." : "Unstaged changes will be discarded. Staged changes will be kept.") + " New files will be moved to Trash. Changes to tracked files cannot be undone."
     }
+}
+
+struct CommitRecovery {
+    struct Options {
+        let push: Bool
+        let publish: Bool
+    }
+    enum Method { case skip, commitDeletion, restore, refresh }
+
+    let files: [VanishedFile]
+    /// How many other checked files could still be committed without the missing ones.
+    let others: Int
+    let options: Options
+    var tracked: [String] { files.filter(\.trackedInHead).map(\.path) }
+    private var action: String { options.push ? "Commit & Push" : "Commit" }
+
+    var title: String {
+        files.count == 1 ? "“\((files[0].path as NSString).lastPathComponent)” is no longer on disk" : "\(files.count) selected files are no longer on disk"
+    }
+    var message: String {
+        var lines = files.prefix(5).map(\.path)
+        if files.count > 5 { lines.append("and \(files.count - 5) more") }
+        var text = lines.joined(separator: "\n") + "\n\n"
+        text += files.count == 1 ? "It was deleted, moved or renamed after Silver last refreshed." : "They were deleted, moved or renamed after Silver last refreshed."
+        if !tracked.isEmpty { text += " Files from the last commit can be committed as deleted or restored." }
+        if tracked.count < files.count, !tracked.isEmpty { text += " New files that are missing are left out." }
+        return text
+    }
+    var skipTitle: String { "\(action) Without \(files.count == 1 ? "It" : "Them")" }
+    var deletionTitle: String { "\(action) as Deleted" }
+    var restoreTitle: String { "Restore from Last Commit" }
 }

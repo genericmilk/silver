@@ -572,3 +572,69 @@ private func mediaFixture(_ name: String) throws -> Data {
     #expect(!CommitPrompt.isGrounded(summary: "Update files", in: diff))
     #expect(CommitPrompt.isGrounded(summary: "Animate viewport zoom between rooms", in: diff))
 }
+
+@Test func stagingAnAlreadyStagedDeletionCommitsIt() async throws {
+    let f = try await Fixture.make()
+    defer { f.clean() }
+    try FileManager.default.createDirectory(at: f.url.appendingPathComponent("html5/assets"), withIntermediateDirectories: true)
+    try f.write("html5/assets/signature.svg", "<svg/>")
+    try f.write("keep.txt", "keep")
+    _ = try await f.git.run(["add", "--all"])
+    try await f.git.commit(summary: "Initial", body: "")
+    _ = try await f.git.run(["rm", "--quiet", "--", "html5/assets/signature.svg"])
+    let deleted = try #require(try await f.git.load().files.first { $0.path == "html5/assets/signature.svg" })
+    #expect(deleted.indexStatus == "D")
+    #expect(try await f.git.vanishedFiles([deleted]).isEmpty)
+    try await f.git.commit(files: [deleted], summary: "Remove signature", body: "")
+    #expect(try await f.git.load().files.isEmpty)
+    #expect(try await f.git.load().commits.first?.subject == "Remove signature")
+}
+
+@Test func filesThatVanishAfterLoadingAreReported() async throws {
+    let f = try await Fixture.make()
+    defer { f.clean() }
+    try f.write("tracked.txt", "one")
+    _ = try await f.git.run(["add", "--all"])
+    try await f.git.commit(summary: "Initial", body: "")
+    try f.write("tracked.txt", "two")
+    try f.write("new.txt", "new")
+    try f.write("kept.txt", "kept")
+    let files = try await f.git.load().files
+    try FileManager.default.removeItem(at: f.url.appendingPathComponent("tracked.txt"))
+    try FileManager.default.removeItem(at: f.url.appendingPathComponent("new.txt"))
+    let vanished = try await f.git.vanishedFiles(files)
+    #expect(Set(vanished) == [VanishedFile(path: "tracked.txt", trackedInHead: true), VanishedFile(path: "new.txt", trackedInHead: false)])
+    let stale = try #require(files.first { $0.path == "new.txt" })
+    await #expect(throws: (any Error).self) { try await f.git.commit(files: [stale], summary: "Add new", body: "") }
+    do { try await f.git.commit(files: [stale], summary: "Add new", body: "") }
+    catch { #expect(await f.git.vanishedFile(from: error) == VanishedFile(path: "new.txt", trackedInHead: false)) }
+    try await f.git.restoreFromHead(["tracked.txt"])
+    #expect(try String(contentsOf: f.url.appendingPathComponent("tracked.txt"), encoding: .utf8) == "one")
+    let kept = try #require(files.first { $0.path == "kept.txt" })
+    try await f.git.commit(files: [kept], summary: "Add kept", body: "")
+    #expect(try await f.git.load().commits.first?.subject == "Add kept")
+}
+
+@Test func unmatchedPathspecParsing() {
+    #expect(GitParser.unmatchedPathspec("fatal: pathspec 'html5/assets/peter day.svg' did not match any files") == "html5/assets/peter day.svg")
+    #expect(GitParser.unmatchedPathspec("error: pathspec 'a.txt' did not match any file(s) known to git") == "a.txt")
+    #expect(GitParser.unmatchedPathspec("fatal: not a git repository") == nil)
+}
+
+@Test func publishSetsUpstreamForNewBranches() async throws {
+    let f = try await Fixture.make()
+    defer { f.clean() }
+    try f.write("file.txt", "initial")
+    _ = try await f.git.run(["add", "--all"])
+    try await f.git.commit(summary: "Initial", body: "")
+    #expect(await f.git.upstream() == nil)
+    await #expect(throws: (any Error).self) { try await f.git.publish() }
+    let remote = f.url.deletingLastPathComponent().appendingPathComponent("Silver Publish \(UUID().uuidString).git")
+    defer { try? FileManager.default.removeItem(at: remote) }
+    _ = try await GitRunner.run(["init", "--bare", "--quiet", "--", remote.path])
+    _ = try await f.git.run(["remote", "add", "backup", remote.path])
+    #expect(try await f.git.publishRemote() == "backup")
+    try await f.git.createBranch("feature/new")
+    try await f.git.publish()
+    #expect(await f.git.upstream() == "backup/feature/new")
+}

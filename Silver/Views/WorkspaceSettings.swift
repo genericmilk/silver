@@ -19,6 +19,16 @@ struct WorkspaceSettings: View {
                 Toggle("Show file paths", isOn: $preferences.layout.showFilePaths)
                 Toggle("Show file status labels", isOn: $preferences.layout.showFileStatus)
             }
+            Section {
+                Picker("Commit button", selection: $preferences.layout.commitAction) {
+                    Text("Commit").tag("commit")
+                    Text("Commit & Push").tag("commitAndPush")
+                }.pickerStyle(.segmented)
+                Toggle("Offer “\(preferences.layout.commitPushes ? "Commit" : "Commit & Push")” from the button’s menu", isOn: $preferences.layout.showAlternateCommitAction)
+                Toggle("Publish branches that aren’t on a remote yet", isOn: $preferences.layout.publishBranchesOnPush)
+            } header: { Text("Committing") } footer: {
+                Text("⌘↩ runs the commit button and ⇧⌘↩ runs the other action. When publishing is off, Silver asks before pushing a new branch.")
+            }
             Section("Project Library") {
                 Picker("Sort projects by", selection: $preferences.layout.projectSort) {
                     Text("Last Opened").tag("recent")

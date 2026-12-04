@@ -26,6 +26,12 @@ struct AppearanceOptions: Codable, Equatable {
     var animateIcons = true
     var interfaceAnimations = true
     var fullScreenOnOpen = false
+    /// What the commit button does: "commit" or "commitAndPush".
+    var commitAction = "commit"
+    /// Shows the other commit action in a menu beside the commit button.
+    var showAlternateCommitAction = true
+    /// Pushing a branch without an upstream publishes it instead of asking first.
+    var publishBranchesOnPush = true
 
     /// Decodes saved options, filling any keys added since they were saved with defaults
     /// so a new setting never resets the rest of the user's choices.
@@ -36,6 +42,8 @@ struct AppearanceOptions: Codable, Equatable {
               let merged = try? JSONSerialization.data(withJSONObject: defaults.merging(stored) { _, saved in saved }) else { return nil }
         return try? JSONDecoder().decode(AppearanceOptions.self, from: merged)
     }
+
+    var commitPushes: Bool { commitAction == "commitAndPush" }
 
     var fontDesign: Font.Design {
         switch interfaceFont { case "rounded": .rounded; case "serif": .serif; case "monospaced": .monospaced; default: .default }

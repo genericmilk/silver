@@ -34,7 +34,48 @@ public struct GitRepository: Sendable {
     public func stage(_ file: GitFile) async throws {
         var paths = [file.path]
         if let original = file.originalPath, file.indexStatus != "R" { paths.append(original) }
-        _ = try await run(["--literal-pathspecs", "add", "--"] + paths)
+        // `git add` rejects a path that is neither on disk nor in the index, which is exactly
+        // the state of a deletion that is already staged. There is nothing left to stage there.
+        let indexed = try await pathsInIndex(paths)
+        let stageable = paths.filter { indexed.contains($0) || existsOnDisk($0) }
+        guard !stageable.isEmpty else { return }
+        _ = try await run(["--literal-pathspecs", "add", "--"] + stageable)
+    }
+
+    /// Selected files the change list shows as present that are no longer on disk, usually
+    /// because they were deleted, moved or renamed after the list was loaded.
+    public func vanishedFiles(_ files: [GitFile]) async throws -> [VanishedFile] {
+        let paths = files.filter { $0.indexStatus != "D" && $0.worktreeStatus != "D" && !existsOnDisk($0.path) }.map(\.path)
+        guard !paths.isEmpty else { return [] }
+        let tracked = try await pathsInHead(paths)
+        return paths.map { VanishedFile(path: $0, trackedInHead: tracked.contains($0)) }
+    }
+
+    /// Describes the file behind a "pathspec did not match" failure, if that is what the error is.
+    public func vanishedFile(from error: Error) async -> VanishedFile? {
+        guard let path = GitParser.unmatchedPathspec(error.localizedDescription) else { return nil }
+        let tracked = (try? await pathsInHead([path])) ?? []
+        return VanishedFile(path: path, trackedInHead: tracked.contains(path))
+    }
+
+    /// Brings files back from the last commit, replacing any staged or working changes to them.
+    public func restoreFromHead(_ paths: [String]) async throws {
+        guard !paths.isEmpty else { return }
+        _ = try await run(["--literal-pathspecs", "restore", "--source=HEAD", "--staged", "--worktree", "--"] + paths)
+    }
+
+    private func pathsInIndex(_ paths: [String]) async throws -> Set<String> {
+        Set(try await run(["--literal-pathspecs", "ls-files", "-z", "--cached", "--"] + paths).split(separator: "\0").map(String.init))
+    }
+
+    private func pathsInHead(_ paths: [String]) async throws -> Set<String> {
+        guard (try? await run(["rev-parse", "--verify", "HEAD"])) != nil else { return [] }
+        return Set(try await run(["--literal-pathspecs", "ls-tree", "-z", "--name-only", "HEAD", "--"] + paths).split(separator: "\0").map(String.init))
+    }
+
+    /// True for anything at the path, including a symbolic link whose target is missing.
+    private func existsOnDisk(_ path: String) -> Bool {
+        (try? FileManager.default.attributesOfItem(atPath: url.appendingPathComponent(path).path)) != nil
     }
 
     public func unstage(_ file: GitFile) async throws {
@@ -192,6 +233,29 @@ public struct GitRepository: Sendable {
     public func fetch() async throws { _ = try await run(["fetch", "--all", "--prune"]) }
     public func pull() async throws { _ = try await run(["pull", "--ff-only"]) }
     public func push() async throws { _ = try await run(["push"]) }
+
+    /// The branch HEAD tracks on a remote, or nil when it has none (or HEAD is detached).
+    public func upstream() async -> String? {
+        let name = try? await run(["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"]).trimmingCharacters(in: .whitespacesAndNewlines)
+        return name?.isEmpty == false ? name : nil
+    }
+
+    /// The remote a new branch is published to: origin when it exists, otherwise the only remote.
+    public func publishRemote() async throws -> String {
+        let remotes = try await run(["remote"]).split(separator: "\n").map(String.init)
+        if remotes.contains("origin") { return "origin" }
+        guard let remote = remotes.first else { throw GitFailure("This repository doesn’t have a remote yet. Add one with git remote add, then push again.") }
+        return remote
+    }
+
+    /// Pushes the current branch to a remote for the first time and makes it the upstream.
+    public func publish() async throws {
+        guard let branch = try? await run(["symbolic-ref", "--quiet", "--short", "HEAD"]).trimmingCharacters(in: .whitespacesAndNewlines), !branch.isEmpty else {
+            throw GitFailure("Switch to a branch before pushing.")
+        }
+        let remote = try await publishRemote()
+        _ = try await run(["push", "--set-upstream", remote, "HEAD:refs/heads/" + branch])
+    }
 
     public static func clone(remote: String, to destination: URL) async throws {
         guard !remote.hasPrefix("-"), !remote.isEmpty else { throw GitFailure("Enter a repository URL.") }

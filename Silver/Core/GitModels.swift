@@ -49,6 +49,17 @@ public struct GitFile: Identifiable, Hashable, Sendable {
     }
 }
 
+/// A file selected for a commit that is no longer where the change list says it is.
+public struct VanishedFile: Hashable, Sendable {
+    public let path: String
+    /// Whether the last commit has this file, so it can be committed as deleted or restored.
+    public let trackedInHead: Bool
+    public init(path: String, trackedInHead: Bool) {
+        self.path = path
+        self.trackedInHead = trackedInHead
+    }
+}
+
 public struct CommitFile: Identifiable, Hashable, Sendable {
     public let path: String
     public let status: String
@@ -106,6 +117,14 @@ public enum GitParser {
             guard f.count == 4 else { return nil }
             return GitBranch(name: f[0], current: f[1] == "*", remote: f[2].hasPrefix("refs/remotes/"), upstream: f[3])
         }
+    }
+
+    /// The path in git's "pathspec '…' did not match any file(s)" failures.
+    public static func unmatchedPathspec(_ message: String) -> String? {
+        guard let start = message.range(of: "pathspec '"),
+              let end = message.range(of: "' did not match", range: start.upperBound..<message.endIndex) else { return nil }
+        let path = String(message[start.upperBound..<end.lowerBound])
+        return path.isEmpty ? nil : path
     }
 
     public static func commitFiles(_ output: String) -> [CommitFile] {
