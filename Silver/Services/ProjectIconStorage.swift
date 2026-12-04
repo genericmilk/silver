@@ -49,3 +49,19 @@ struct ProjectIcon: View {
             .frame(width: size, height: size)
     }
 }
+
+struct ProjectGroupIcon: View {
+    let group: ProjectGroup
+    var size: CGFloat = 18
+    var body: some View {
+        Group {
+            if let image = ProjectIconStorage.image(group.iconFile) {
+                Image(nsImage: image).resizable().scaledToFill()
+                    .clipShape(RoundedRectangle(cornerRadius: 3))
+            } else {
+                Image(systemName: group.symbol).foregroundStyle(group.color.color)
+            }
+        }.frame(width: size, height: size)
+            .accessibilityHidden(true)
+    }
+}

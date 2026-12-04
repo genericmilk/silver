@@ -1,0 +1,10 @@
+Use case: stylized-concept
+Asset type: finished background artwork for the macOS drag-to-install disk image for Silver, a native Git client.
+Primary request: a restrained premium installer background echoing Silver's iridescent pearlescent app icon.
+Scene/backdrop: luminous soft silver, pale nacre and milky platinum, with sculptural flowing satin-metal folds confined mainly to the outer corners. Subtle pearlescent cyan, lavender and blush reflections within the material. Quiet, nearly white center.
+Style/medium: exquisite abstract 3D material study, smooth fine-grained nacre, soft studio light, native Mac restraint.
+Composition/framing: horizontal 8:5 canvas. Intended to display at 640 by 400 points. The top quarter is quiet. Centered near the top, elegant dark graphite sans-serif title exactly "Silver". Beneath it in smaller understated type exactly "Drag to Applications". Leave two completely empty quiet zones centered at 28% and 72% width and 55% height, each roughly 18% of canvas width, for actual Finder icons and their filenames that will be placed later. A single understated thin graphite arrow points from left to right between these empty zones at 55% height; the arrow occupies only the middle 12% of the width. Bottom quarter has graceful soft silver folds, no text.
+Text (verbatim): "Silver" and "Drag to Applications".
+Constraints: this is only a background, not a mockup. Edge-to-edge art. No app icons, no folder icons, no fake window frame, no buttons, no glass panels, no inset cards, no decorative logos, no watermark. Calm and legible, avoid busy patterns behind the two icon zones. Both text lines crisp and perfectly spelled.
+
+Generated with the built-in image_gen tool.

@@ -6,8 +6,22 @@ struct ProjectSwitcherView: View {
     @State private var search = ""
     @State private var highlighted: UUID?
     @FocusState private var searchFocused: Bool
+    private var matchingProjects: [Project] {
+        library.sortedProjects.filter { project in
+            search.isEmpty || project.name.localizedCaseInsensitiveContains(search)
+                || project.path.localizedCaseInsensitiveContains(search)
+                || library.groups.contains { $0.id == project.groupID && $0.name.localizedCaseInsensitiveContains(search) }
+        }
+    }
+    private var ungrouped: [Project] {
+        matchingProjects.filter { project in !library.groups.contains { $0.id == project.groupID } }
+    }
+    private var groups: [ProjectGroup] {
+        library.groups.filter { group in matchingProjects.contains { $0.groupID == group.id } }
+    }
+    // Keep keyboard navigation in the same order as the displayed sections.
     private var results: [Project] {
-        library.sortedProjects.filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) || $0.path.localizedCaseInsensitiveContains(search) }
+        ungrouped + groups.flatMap { group in matchingProjects.filter { $0.groupID == group.id } }
     }
     var body: some View {
         VStack(spacing: 0) {
@@ -20,20 +34,26 @@ struct ProjectSwitcherView: View {
             if results.isEmpty {
                 ContentUnavailableView.search(text: search).frame(height: 180)
             } else {
-                List(selection: $highlighted) {
-                    ForEach(results) { project in
-                        HStack(spacing: 10) {
-                            ProjectIcon(project: project, size: 30)
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(project.name).fontWeight(.medium).lineLimit(1)
-                                Text(project.displayPath).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                ScrollViewReader { proxy in
+                    List(selection: $highlighted) {
+                        ForEach(ungrouped) { project in projectRow(project) }
+                        ForEach(groups) { group in
+                            Section {
+                                ForEach(matchingProjects.filter { $0.groupID == group.id }) { project in
+                                    projectRow(project)
+                                }
+                            } header: {
+                                HStack(spacing: 6) {
+                                    ProjectGroupIcon(group: group, size: 16)
+                                    Text(group.name).lineLimit(1)
+                                }
                             }
-                            Spacer()
-                            if project.id == library.activeProject?.id { Image(systemName: "checkmark").font(.caption).foregroundStyle(.secondary) }
-                        }.padding(.vertical, 4).tag(project.id).contentShape(Rectangle())
-                            .onTapGesture { open(project) }
-                    }
-                }.listStyle(.inset).frame(height: min(280, CGFloat(results.count) * 56 + 14))
+                        }
+                    }.listStyle(.inset)
+                        .onChange(of: highlighted) { _, id in
+                            if let id { proxy.scrollTo(id) }
+                        }
+                }.frame(height: min(280, CGFloat(results.count) * 56 + CGFloat(groups.count) * 30 + 14))
             }
             Divider()
             HStack {
@@ -43,13 +63,31 @@ struct ProjectSwitcherView: View {
             }.buttonStyle(.borderless).font(.callout).padding(12)
         }
         .frame(width: 380)
-        .onAppear { searchFocused = true; highlighted = results.first?.id }
+        .onAppear {
+            searchFocused = true
+            highlighted = results.first(where: { $0.id == library.activeProject?.id })?.id ?? results.first?.id
+        }
         .onChange(of: search) { highlighted = results.first?.id }
         .onKeyPress(.downArrow) { move(1); return .handled }
         .onKeyPress(.upArrow) { move(-1); return .handled }
         .onKeyPress(.return) { openHighlighted(); return .handled }
         .onKeyPress(.escape) { dismiss(); return .handled }
     }
+    private func projectRow(_ project: Project) -> some View {
+        HStack(spacing: 10) {
+            ProjectIcon(project: project, size: 30)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(project.name).fontWeight(.medium).lineLimit(1)
+                Text(project.displayPath).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+            }
+            Spacer()
+            if project.id == library.activeProject?.id {
+                Image(systemName: "checkmark").font(.caption).foregroundStyle(.secondary)
+            }
+        }.padding(.vertical, 4).tag(project.id).id(project.id).contentShape(Rectangle())
+            .onTapGesture { open(project) }
+    }
+
     private func move(_ offset: Int) {
         guard !results.isEmpty else { return }
         let index = results.firstIndex { $0.id == highlighted } ?? 0

@@ -81,10 +81,10 @@ struct ProjectPickerView: View {
                             if search.isEmpty || !members.isEmpty {
                                 Section {
                                     if group.isExpanded || !search.isEmpty {
-                                        ForEach(members) { project in projectRow(project) }
+                                        ForEach(members) { project in projectRow(project).padding(.leading, 16) }
                                         if members.isEmpty {
                                             Text("No projects").font(.callout).foregroundStyle(.tertiary)
-                                                .padding(.vertical, 8).selectionDisabled()
+                                                .padding(.vertical, 8).padding(.leading, 16).selectionDisabled()
                                         }
                                     }
                                 } header: { groupHeader(group) }
@@ -128,13 +128,7 @@ struct ProjectPickerView: View {
                 HStack(spacing: 6) {
                     Image(systemName: group.isExpanded || !search.isEmpty ? "chevron.down" : "chevron.right")
                         .font(.caption2).frame(width: 10)
-                    Group {
-                        if let image = ProjectIconStorage.image(group.iconFile) {
-                            Image(nsImage: image).resizable().scaledToFill().clipShape(RoundedRectangle(cornerRadius: 3))
-                        } else {
-                            Image(systemName: group.symbol).foregroundStyle(group.color.color)
-                        }
-                    }.frame(width: 18, height: 18)
+                    ProjectGroupIcon(group: group)
                     Text(group.name)
                 }.contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityValue(group.isExpanded ? "Expanded" : "Collapsed")
