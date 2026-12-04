@@ -130,7 +130,7 @@ struct ChangesView: View {
             Button { Task { await store.perform("Fetching…") { try await store.git.fetch(); try await store.reload() } } } label: {
                 Image(systemName: "arrow.triangle.2.circlepath").symbolEffect(.rotate, isActive: animating("Fetching…"))
             }.help("Fetch")
-            Button { Task { await store.perform("Pulling…") { try await store.git.pull(); try await store.reload() } } } label: {
+            Button { Task { await store.pull() } } label: {
                 Image(systemName: "arrow.down").symbolEffect(.pulse, isActive: animating("Pulling…"))
             }.help("Pull")
             Button { Task { await store.push(publish: preferences.layout.publishBranchesOnPush) } } label: {

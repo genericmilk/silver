@@ -2,8 +2,12 @@ import Foundation
 
 public struct GitFailure: LocalizedError, Sendable {
     public let message: String
+    public let standardOutput: String
     public var errorDescription: String? { message }
-    public init(_ message: String) { self.message = message }
+    public init(_ message: String, standardOutput: String = "") {
+        self.message = message
+        self.standardOutput = standardOutput
+    }
 }
 
 public struct GitCommit: Identifiable, Hashable, Sendable {

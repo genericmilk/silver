@@ -76,7 +76,7 @@ Every changed file starts checked. Uncheck what you don't want and commit. Silve
 <td width="50%" valign="top">
 
 ### ⑂ Branches
-Create, switch, fetch, pull and push. If uncommitted work blocks a switch, **Bring Changes** carries it to the new branch, and Silver keeps a backup if anything conflicts.
+Create, switch, fetch, pull and push. Pull automatically merges diverged history, and a push rejected by incoming commits fetches, merges and retries. Uncommitted work and staging are preserved; conflicting commits cancel the update and leave your work intact. If uncommitted work blocks a switch, **Bring Changes** carries it to the new branch, and Silver keeps a backup if anything conflicts.
 
 </td>
 </tr>
@@ -164,7 +164,7 @@ Or open `Silver.xcodeproj` and run the **Silver** scheme. `project.yml` is the [
 swift test
 ```
 
-The tests use disposable local repositories and a local bare remote, so they need no network access or credentials. They cover commits with bodies, selected-file commits that leave excluded work alone, staging, literal filenames, branch switching with Bring Changes and conflict backups, failed-switch recovery, detached HEAD, rename detection, binary and media previews, diff alignment, cloning, fetching, pulling and pushing.
+The tests use disposable local repositories and local bare remotes, so they need no network access or credentials. They cover commits with bodies, selected-file commits that leave excluded work alone, staging, literal filenames, branch switching with Bring Changes and conflict backups, failed-switch recovery, detached HEAD, rename detection, binary and media previews, diff alignment, cloning, fetching, pulling, pushing, automatic divergence recovery, preserved uncommitted work, and conflict rollback.
 
 <details>
 <summary><b>Implementation notes</b></summary>

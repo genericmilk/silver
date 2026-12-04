@@ -638,3 +638,235 @@ private func mediaFixture(_ name: String) throws -> Data {
     try await f.git.publish()
     #expect(await f.git.upstream() == "backup/feature/new")
 }
+
+private struct SyncFixture {
+    let local: Fixture
+    let peer: Fixture
+    let remote: URL
+
+    static func make() async throws -> SyncFixture {
+        let local = try await Fixture.make()
+        let remote = local.url.deletingLastPathComponent().appendingPathComponent("Silver Sync \(UUID().uuidString).git")
+        let peer = try await Fixture.make()
+        do {
+            try local.write("file.txt", "initial\n")
+            try local.write("draft.txt", "original\n")
+            _ = try await local.git.run(["add", "--all"])
+            try await local.git.commit(summary: "Initial", body: "")
+            _ = try await GitRunner.run(["clone", "--bare", "--", local.url.path, remote.path])
+            for fixture in [local, peer] {
+                _ = try await fixture.git.run(["remote", "add", "origin", remote.path])
+                _ = try await fixture.git.run(["fetch", "origin"])
+                _ = try await fixture.git.run(["reset", "--hard", "origin/main"])
+                _ = try await fixture.git.run(["branch", "--set-upstream-to=origin/main"])
+            }
+            return SyncFixture(local: local, peer: peer, remote: remote)
+        } catch {
+            local.clean(); peer.clean()
+            try? FileManager.default.removeItem(at: remote)
+            throw error
+        }
+    }
+
+    func commit(_ fixture: Fixture, path: String, text: String, summary: String) async throws {
+        try fixture.write(path, text)
+        _ = try await fixture.git.run(["add", "--", path])
+        try await fixture.git.commit(summary: summary, body: "")
+    }
+
+    func remoteHead() async throws -> String {
+        try await GitRunner.run(["rev-parse", "refs/heads/main"], at: remote)
+    }
+
+    func clean() {
+        local.clean(); peer.clean()
+        try? FileManager.default.removeItem(at: remote)
+    }
+}
+
+@Test func pullMergesDivergedBranchesRegardlessOfPullConfiguration() async throws {
+    let f = try await SyncFixture.make()
+    defer { f.clean() }
+    try await f.commit(f.local, path: "local.txt", text: "local", summary: "Local change")
+    let localHead = try await f.local.git.run(["rev-parse", "HEAD"])
+    try await f.commit(f.peer, path: "remote.txt", text: "remote", summary: "Remote change")
+    try await f.peer.git.push()
+    let remoteHead = try await f.remoteHead()
+    _ = try await f.local.git.run(["config", "pull.ff", "only"])
+    _ = try await f.local.git.run(["config", "pull.rebase", "true"])
+    try await f.local.git.pull()
+    let snapshot = try await f.local.git.load()
+    #expect(snapshot.ahead == 2 && snapshot.behind == 0)
+    #expect(snapshot.commits.first?.parents == [localHead, remoteHead].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) })
+    #expect(snapshot.files.isEmpty)
+    #expect(try await f.remoteHead() == remoteHead) // Pull never pushes.
+}
+
+@Test(arguments: [false, true]) func pushRecoversFromStaleRemote(fetched: Bool) async throws {
+    let f = try await SyncFixture.make()
+    defer { f.clean() }
+    try await f.commit(f.local, path: "local.txt", text: "local", summary: "Local change")
+    let localHead = try await f.local.git.run(["rev-parse", "HEAD"])
+    try await f.commit(f.peer, path: "remote.txt", text: "remote", summary: "Remote change")
+    try await f.peer.git.push()
+    let remoteHead = try await f.remoteHead()
+    if fetched { try await f.local.git.fetch() }
+    // Excluded changes and their index state must survive Commit & Push recovery.
+    try f.local.write("draft.txt", "existing stash\n")
+    _ = try await f.local.git.run(["stash", "push", "-m", "Existing stash"])
+    let existingStash = try await f.local.git.run(["rev-parse", "refs/stash"])
+    try f.local.write("draft.txt", "staged draft\n")
+    _ = try await f.local.git.run(["add", "draft.txt"])
+    try f.local.write("draft.txt", "unstaged draft\n")
+    try f.local.write("new [1].txt", "untracked work")
+    let before = try await f.local.git.run(["status", "--porcelain=v1", "-z"])
+    let staged = try await f.local.git.run(["diff", "--cached"])
+    let unstaged = try await f.local.git.run(["diff"])
+    try await f.local.git.push()
+    let snapshot = try await f.local.git.load()
+    #expect(snapshot.ahead == 0 && snapshot.behind == 0)
+    #expect(snapshot.commits.first?.parents == [localHead, remoteHead].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) })
+    #expect(try await f.remoteHead() == f.local.git.run(["rev-parse", "HEAD"]))
+    #expect(try await f.local.git.run(["status", "--porcelain=v1", "-z"]) == before)
+    #expect(try await f.local.git.run(["diff", "--cached"]) == staged)
+    #expect(try await f.local.git.run(["diff"]) == unstaged)
+    #expect(try await f.local.git.run(["rev-parse", "refs/stash"]) == existingStash)
+    #expect(try String(contentsOf: f.local.url.appendingPathComponent("new [1].txt"), encoding: .utf8) == "untracked work")
+}
+
+@Test(arguments: [false, true]) func syncConflictsRestoreOriginalWork(pushing: Bool) async throws {
+    let f = try await SyncFixture.make()
+    defer { f.clean() }
+    try await f.commit(f.local, path: "file.txt", text: "local version\n", summary: "Local change")
+    let localHead = try await f.local.git.run(["rev-parse", "HEAD"])
+    try await f.commit(f.peer, path: "file.txt", text: "remote version\n", summary: "Remote change")
+    try await f.peer.git.push()
+    let remoteHead = try await f.remoteHead()
+    try f.local.write("draft.txt", "staged work\n")
+    _ = try await f.local.git.run(["add", "draft.txt"])
+    try f.local.write("draft.txt", "working draft\n")
+    try f.local.write("new.txt", "new work")
+    let before = try await f.local.git.run(["status", "--porcelain=v1", "-z"])
+    let staged = try await f.local.git.run(["diff", "--cached"])
+    do {
+        if pushing { try await f.local.git.push() } else { try await f.local.git.pull() }
+        Issue.record("Conflicting edits must stop the sync")
+    } catch {
+        #expect(error.localizedDescription.contains("file.txt"))
+        #expect(error.localizedDescription.contains("update was cancelled"))
+    }
+    #expect(try await f.local.git.run(["rev-parse", "HEAD"]) == localHead)
+    #expect(try await f.remoteHead() == remoteHead)
+    #expect(try await f.local.git.run(["status", "--porcelain=v1", "-z"]) == before)
+    #expect(try await f.local.git.run(["diff", "--cached"]) == staged)
+    #expect(try String(contentsOf: f.local.url.appendingPathComponent("draft.txt"), encoding: .utf8) == "working draft\n")
+    #expect(try await f.local.git.run(["stash", "list"]).isEmpty)
+    await #expect(throws: (any Error).self) { try await f.local.git.run(["rev-parse", "--verify", "MERGE_HEAD"]) }
+}
+
+@Test func syncKeepsStashWhenUncommittedWorkCannotBeRestored() async throws {
+    let f = try await SyncFixture.make()
+    defer { f.clean() }
+    try await f.commit(f.local, path: "local.txt", text: "local", summary: "Local change")
+    try await f.commit(f.peer, path: "draft.txt", text: "remote draft\n", summary: "Remote change")
+    try await f.peer.git.push()
+    let remoteHead = try await f.remoteHead()
+    try f.local.write("draft.txt", "unsaved draft\n")
+    do {
+        try await f.local.git.push()
+        Issue.record("Failed restoration must stop the push")
+    } catch { #expect(error.localizedDescription.contains("preserved in stash")) }
+    #expect(try await f.remoteHead() == remoteHead)
+    #expect(try await f.local.git.run(["stash", "show", "-p"]).contains("+unsaved draft"))
+}
+
+@Test func publishingAnExistingRemoteBranchAlsoRecovers() async throws {
+    let f = try await SyncFixture.make()
+    defer { f.clean() }
+    _ = try await f.local.git.run(["branch", "--unset-upstream"])
+    try await f.commit(f.local, path: "local.txt", text: "local", summary: "Local change")
+    try await f.commit(f.peer, path: "remote.txt", text: "remote", summary: "Remote change")
+    try await f.peer.git.push()
+    try await f.local.git.publish()
+    #expect(await f.local.git.upstream() == "origin/main")
+    #expect(try await f.local.git.load().ahead == 0)
+    #expect(try await f.local.git.load().behind == 0)
+}
+
+@Test func hookRejectionsDoNotTriggerAutomaticIntegration() async throws {
+    let f = try await SyncFixture.make()
+    defer { f.clean() }
+    try await f.commit(f.local, path: "local.txt", text: "local", summary: "Local change")
+    try await f.commit(f.peer, path: "remote.txt", text: "remote", summary: "Remote change")
+    try await f.peer.git.push()
+    try await f.local.git.pull()
+    let localHead = try await f.local.git.run(["rev-parse", "HEAD"])
+    let hook = f.remote.appendingPathComponent("hooks/pre-receive")
+    try "#!/bin/sh\necho 'Push denied by hook' >&2\nexit 1\n".write(to: hook, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: hook.path)
+    _ = try await GitRunner.run(["config", "core.hooksPath", f.remote.appendingPathComponent("hooks").path], at: f.remote)
+    do {
+        try await f.local.git.push()
+        Issue.record("Hook rejection must be reported")
+    } catch { #expect(error.localizedDescription.contains("Push denied by hook")) }
+    #expect(try await f.local.git.run(["rev-parse", "HEAD"]) == localHead)
+    #expect(try await f.local.git.run(["stash", "list"]).isEmpty)
+}
+
+@Test func pullDoesNotAbortAnExistingMerge() async throws {
+    let f = try await SyncFixture.make()
+    defer { f.clean() }
+    try await f.commit(f.local, path: "file.txt", text: "local\n", summary: "Local change")
+    try await f.commit(f.peer, path: "file.txt", text: "remote\n", summary: "Remote change")
+    try await f.peer.git.push()
+    try await f.local.git.fetch()
+    await #expect(throws: (any Error).self) { try await f.local.git.run(["merge", "origin/main"]) }
+    let mergeHead = try await f.local.git.run(["rev-parse", "MERGE_HEAD"])
+    let status = try await f.local.git.run(["status", "--porcelain=v1", "-z"])
+    do {
+        try await f.local.git.pull()
+        Issue.record("An existing merge must be left alone")
+    } catch { #expect(error.localizedDescription.contains("current Git operation")) }
+    #expect(try await f.local.git.run(["rev-parse", "MERGE_HEAD"]) == mergeHead)
+    #expect(try await f.local.git.run(["status", "--porcelain=v1", "-z"]) == status)
+}
+
+@Test func pushRecoveryUsesTheConfiguredPushDestination() async throws {
+    let f = try await SyncFixture.make()
+    defer { f.clean() }
+    let backup = f.remote.deletingLastPathComponent().appendingPathComponent("Silver Backup \(UUID().uuidString).git")
+    defer { try? FileManager.default.removeItem(at: backup) }
+    _ = try await GitRunner.run(["clone", "--bare", "--", f.remote.path, backup.path])
+    let originalHead = try await f.remoteHead()
+    for fixture in [f.local, f.peer] {
+        _ = try await fixture.git.run(["remote", "add", "backup", backup.path])
+        _ = try await fixture.git.run(["config", "branch.main.pushRemote", "backup"])
+    }
+    try await f.commit(f.local, path: "local.txt", text: "local", summary: "Local change")
+    try await f.commit(f.peer, path: "remote.txt", text: "remote", summary: "Remote change")
+    try await f.peer.git.push()
+    try await f.local.git.push()
+    #expect(try await f.remoteHead() == originalHead)
+    #expect(try await GitRunner.run(["rev-parse", "refs/heads/main"], at: backup) == f.local.git.run(["rev-parse", "HEAD"]))
+    #expect(try await f.local.git.load().commits.contains { $0.subject == "Remote change" })
+}
+
+@Test func dirtySubmoduleDoesNotRestoreOrDropAnExistingStash() async throws {
+    let f = try await SyncFixture.make()
+    defer { f.clean() }
+    _ = try await f.local.git.run(["-c", "protocol.file.allow=always", "submodule", "add", f.remote.path, "module"])
+    try await f.local.git.commit(summary: "Add module", body: "")
+    try await f.local.git.push()
+    try await f.peer.git.pull()
+    try f.local.write("draft.txt", "old stashed work\n")
+    _ = try await f.local.git.run(["stash", "push", "-m", "Existing stash"])
+    let existingStash = try await f.local.git.run(["stash", "list", "--format=%H"])
+    try f.local.write("module/draft.txt", "module work\n")
+    try await f.commit(f.peer, path: "remote.txt", text: "remote", summary: "Remote change")
+    try await f.peer.git.push()
+    try await f.local.git.pull()
+    #expect(try await f.local.git.run(["stash", "list", "--format=%H"]) == existingStash)
+    #expect(try String(contentsOf: f.local.url.appendingPathComponent("draft.txt"), encoding: .utf8) == "original\n")
+    #expect(try String(contentsOf: f.local.url.appendingPathComponent("module/draft.txt"), encoding: .utf8) == "module work\n")
+    #expect(try await f.local.git.load().commits.first?.subject == "Remote change")
+}

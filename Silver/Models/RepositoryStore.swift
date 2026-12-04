@@ -162,14 +162,24 @@ final class RepositoryStore {
 
     func push(publish: Bool) async {
         await perform("Pushing…") {
-            _ = try await self.pushBranch(publish: publish)
+            do { _ = try await self.pushBranch(publish: publish) }
+            catch { try? await self.reload(); throw error }
+            try await self.reload()
+        }
+    }
+
+    func pull() async {
+        await perform("Pulling…") {
+            do { try await self.git.pull() }
+            catch { try? await self.reload(); throw error }
             try await self.reload()
         }
     }
 
     func publishBranch() async {
         await perform("Pushing…") {
-            try await self.git.publish()
+            do { try await self.git.publish() }
+            catch { try? await self.reload(); throw error }
             try await self.reload()
         }
     }

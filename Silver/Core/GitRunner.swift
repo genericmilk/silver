@@ -36,7 +36,8 @@ public enum GitRunner {
             guard process.terminationStatus == 0 else {
                 let message = String(decoding: try Data(contentsOf: stderr), as: UTF8.self)
                     .trimmingCharacters(in: .whitespacesAndNewlines)
-                throw GitFailure(message.isEmpty ? "Git exited with status \(process.terminationStatus)." : message)
+                let output = String(decoding: try Data(contentsOf: stdout), as: UTF8.self)
+                throw GitFailure(message.isEmpty ? "Git exited with status \(process.terminationStatus)." : message, standardOutput: output)
             }
             if let maximumBytes {
                 let size = try stdout.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0

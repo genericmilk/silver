@@ -231,8 +231,110 @@ public struct GitRepository: Sendable {
         _ = try await run(["switch", "-c", name])
     }
     public func fetch() async throws { _ = try await run(["fetch", "--all", "--prune"]) }
-    public func pull() async throws { _ = try await run(["pull", "--ff-only"]) }
-    public func push() async throws { _ = try await run(["push"]) }
+
+    /// Fast-forwards when possible, otherwise merges without rewriting local commits.
+    public func pull() async throws {
+        let target = try await trackingTarget()
+        try await integrate(remote: target.remote, ref: target.ref)
+    }
+
+    /// Keeps Git's configured push destination, integrating a rejected current branch once.
+    public func push() async throws {
+        try await push(arguments: ["push", "--porcelain"])
+    }
+
+    private func trackingTarget() async throws -> (remote: String, ref: String) {
+        let branch = try await run(["symbolic-ref", "--quiet", "--short", "HEAD"]).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let remote = try? await run(["config", "--get", "branch.\(branch).remote"]).trimmingCharacters(in: .whitespacesAndNewlines),
+              let ref = try? await run(["config", "--get", "branch.\(branch).merge"]).trimmingCharacters(in: .whitespacesAndNewlines),
+              !remote.isEmpty, ref.hasPrefix("refs/heads/") else {
+            throw GitFailure("This branch doesn’t have an upstream yet. Publish it before pulling or pushing.")
+        }
+        return (remote, ref)
+    }
+
+    private func push(arguments: [String]) async throws {
+        let branch = try await run(["symbolic-ref", "--quiet", "HEAD"]).trimmingCharacters(in: .whitespacesAndNewlines)
+        do { _ = try await run(arguments) }
+        catch let failure as GitFailure {
+            // Porcelain reasons distinguish stale history from permissions, hooks and other failures.
+            let lines = failure.standardOutput.split(separator: "\n")
+            let destinations = lines.filter { $0.hasPrefix("To ") }.map { String($0.dropFirst(3)) }
+            let rejectedRefs = lines.compactMap { line -> String? in
+                let fields = line.split(separator: "\t")
+                guard fields.count == 3, fields[0] == "!",
+                      fields[2] == "[rejected] (non-fast-forward)" || fields[2] == "[rejected] (fetch first)" else { return nil }
+                let refs = fields[1].split(separator: ":")
+                guard refs.count == 2, refs[0] == branch || refs[0] == "HEAD", refs[1].hasPrefix("refs/heads/") else { return nil }
+                return String(refs[1])
+            }
+            guard destinations.count == 1, let remote = destinations.first, rejectedRefs.count == 1, let ref = rejectedRefs.first else { throw failure }
+            try await integrate(remote: remote, ref: ref)
+            // One retry bounds recovery if another writer keeps updating the remote.
+            _ = try await run(arguments)
+        }
+    }
+
+    private func gitStateExists(_ name: String) async throws -> Bool {
+        let path = try await run(["rev-parse", "--git-path", name]).trimmingCharacters(in: .whitespacesAndNewlines)
+        let stateURL = path.hasPrefix("/") ? URL(fileURLWithPath: path) : url.appendingPathComponent(path)
+        return FileManager.default.fileExists(atPath: stateURL.path)
+    }
+
+    private func integrate(remote: String, ref: String) async throws {
+        for state in ["MERGE_HEAD", "rebase-merge", "rebase-apply", "CHERRY_PICK_HEAD", "REVERT_HEAD", "sequencer"] {
+            guard try await !gitStateExists(state) else {
+                throw GitFailure("Finish or cancel the current Git operation before syncing this branch.")
+            }
+        }
+        _ = try await run(["fetch", "--no-tags", "--", remote, ref])
+        let incoming = try await run(["rev-parse", "FETCH_HEAD"]).trimmingCharacters(in: .whitespacesAndNewlines)
+        let counts = try await run(["rev-list", "--left-right", "--count", "HEAD..." + incoming]).split(whereSeparator: { $0.isWhitespace })
+        guard counts.last != "0" else { return }
+
+        let status = try await run(["status", "--porcelain=v1", "-z", "--untracked-files=all"])
+        guard !GitParser.status(status).contains(where: \.isConflicted) else {
+            throw GitFailure("Resolve the conflicting files before syncing this branch.")
+        }
+        var stash: String?
+        if !status.isEmpty {
+            let previousStashes = try await run(["stash", "list", "--format=%H"])
+            _ = try await run(["stash", "push", "--include-untracked", "-m", "Silver: preserve work while syncing"])
+            let stashes = try await run(["stash", "list", "--format=%H"])
+            // Dirty submodules can make stash a no-op. Never restore or drop an older entry.
+            if stashes != previousStashes { stash = stashes.split(separator: "\n").first.map(String.init) }
+        }
+
+        do {
+            _ = try await run(["merge", "--ff", "--no-edit", "--no-autostash", "--no-squash", "--commit", incoming])
+        } catch {
+            let mergeError = error
+            let conflicts = (try? await run(["diff", "--name-only", "--diff-filter=U", "-z"]))?.split(separator: "\0").map(String.init) ?? []
+            if try await gitStateExists("MERGE_HEAD") {
+                do { _ = try await run(["merge", "--abort"]) }
+                catch {
+                    throw GitFailure("The update couldn’t be cancelled. Finish or cancel the merge before syncing again."
+                        + (stash.map { " Your uncommitted work is preserved in stash \($0)." } ?? "") + "\n\n" + error.localizedDescription)
+                }
+            }
+            try await restoreSyncWork(stash)
+            if !conflicts.isEmpty {
+                throw GitFailure("Local and remote changes conflict in:\n\n" + conflicts.joined(separator: "\n")
+                    + "\n\nThe update was cancelled and your work was restored. Merge these changes manually, then push again.")
+            }
+            throw mergeError
+        }
+        try await restoreSyncWork(stash)
+    }
+
+    private func restoreSyncWork(_ stash: String?) async throws {
+        guard let stash else { return }
+        do { _ = try await run(["stash", "apply", "--index", stash]) }
+        catch {
+            throw GitFailure("Your uncommitted changes couldn’t be fully restored after syncing. Your original work is preserved in stash \(stash). Resolve or restore it before syncing again.\n\n" + error.localizedDescription)
+        }
+        try await dropStash(stash)
+    }
 
     /// The branch HEAD tracks on a remote, or nil when it has none (or HEAD is detached).
     public func upstream() async -> String? {
@@ -254,7 +356,7 @@ public struct GitRepository: Sendable {
             throw GitFailure("Switch to a branch before pushing.")
         }
         let remote = try await publishRemote()
-        _ = try await run(["push", "--set-upstream", remote, "HEAD:refs/heads/" + branch])
+        try await push(arguments: ["push", "--porcelain", "--set-upstream", "--", remote, "HEAD:refs/heads/" + branch])
     }
 
     public static func clone(remote: String, to destination: URL) async throws {
