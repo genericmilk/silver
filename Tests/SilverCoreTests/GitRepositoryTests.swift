@@ -870,3 +870,261 @@ private struct SyncFixture {
     #expect(try String(contentsOf: f.local.url.appendingPathComponent("module/draft.txt"), encoding: .utf8) == "module work\n")
     #expect(try await f.local.git.load().commits.first?.subject == "Remote change")
 }
+
+private func rejectLargeFiles(at remote: URL) async throws {
+    let hooks = remote.appendingPathComponent("hooks")
+    let hook = hooks.appendingPathComponent("pre-receive")
+    // Emulate GitHub's actual blob-size check over every incoming commit, not just HEAD.
+    try """
+    #!/bin/sh
+    while read old new ref; do
+      case "$old" in 000*) range="$new" ;; *) range="$old..$new" ;; esac
+      if git rev-list --objects --no-object-names "$range" | git cat-file --batch-check | awk '$2 == "blob" && $3 > 104857600 { large=1 } END { exit !large }'; then
+        echo "error: File output/reel/vacation-reel.mp4 exceeds GitHub's file size limit of 100.00 MB" >&2
+        echo "error: GH001: Large files detected. You may want to try Git Large File Storage" >&2
+        exit 1
+      fi
+    done
+    """.write(to: hook, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: hook.path)
+    _ = try await GitRunner.run(["config", "core.hooksPath", hooks.path], at: remote)
+}
+
+private func writeLargeFile(_ fixture: Fixture, path: String) throws {
+    let url = fixture.url.appendingPathComponent(path)
+    try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+    FileManager.default.createFile(atPath: url.path, contents: nil)
+    let file = try FileHandle(forWritingTo: url)
+    try file.truncate(atOffset: 101 * 1_024 * 1_024)
+    try file.close()
+}
+
+@Test(arguments: [false, true]) func largeFilePushConvertsOnlyUnpublishedCommits(publish: Bool) async throws {
+    let f = try await SyncFixture.make()
+    defer { f.clean() }
+    try await rejectLargeFiles(at: f.remote)
+    let published = try await f.remoteHead()
+    let path = "output/reel/vacation [1], final.mp4"
+    try writeLargeFile(f.local, path: path)
+    let content = try await f.local.git.run(["hash-object", "--no-filters", "--", path])
+    _ = try await f.local.git.run(["add", "--all"])
+    try await f.local.git.commit(summary: "Add vacation reel", body: "Keep the full video.")
+    let original = try await f.local.git.run(["rev-parse", "HEAD"])
+    _ = try await f.local.git.run(["branch", "untouched"])
+    _ = try await f.local.git.run(["tag", "unpublished-tag"])
+    let hook = f.local.url.appendingPathComponent(".git/hooks/pre-push")
+    let hookScript = "#!/bin/sh\nexit 0\n"
+    if publish {
+        try hookScript.write(to: hook, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: hook.path)
+        _ = try await f.local.git.run(["config", "core.hooksPath", hook.deletingLastPathComponent().path])
+    }
+    if publish { _ = try await f.local.git.run(["branch", "--unset-upstream"]) }
+    try f.local.write("draft.txt", "existing stash\n")
+    _ = try await f.local.git.run(["stash", "push", "-m", "Existing stash"])
+    let stash = try await f.local.git.run(["stash", "list", "--format=%H"])
+    try f.local.write("draft.txt", "staged draft\n")
+    _ = try await f.local.git.run(["add", "draft.txt"])
+    try f.local.write("draft.txt", "working draft\n")
+    try f.local.write("untracked.txt", "leave this alone")
+    let status = try await f.local.git.run(["status", "--porcelain=v1", "-z"])
+    let staged = try await f.local.git.run(["diff", "--cached"])
+    let progress = ProgressRecords()
+    if publish { try await f.local.git.publish(progress: { await progress.record($0) }) }
+    else { try await f.local.git.push(progress: { await progress.record($0) }) }
+    #expect(await progress.samples.contains { $0.phase == "Uploading large files" && $0.fraction == 1 })
+    let pointer = try await f.local.git.run(["show", "HEAD:" + path])
+    #expect(pointer.hasPrefix("version https://git-lfs.github.com/spec/v1\n"))
+    #expect(pointer.contains("size 105906176"))
+    let oid = try #require(pointer.split(separator: "\n").first { $0.hasPrefix("oid sha256:") }).dropFirst(11)
+    let object = f.remote.appendingPathComponent("lfs/objects/\(oid.prefix(2))/\(oid.dropFirst(2).prefix(2))/\(oid)")
+    #expect(FileManager.default.fileExists(atPath: object.path)) // Bytes uploaded, not just a pointer.
+    #expect(try await f.local.git.run(["hash-object", "--no-filters", "--", path]) == content)
+    #expect(try await f.local.git.run(["rev-parse", "HEAD^"]) == published)
+    #expect(try await f.remoteHead() == f.local.git.run(["rev-parse", "HEAD"]))
+    #expect(await f.local.git.upstream() == "origin/main")
+    #expect(try await f.local.git.run(["rev-parse", "untouched"]) == original)
+    #expect(try await f.local.git.run(["rev-parse", "unpublished-tag"]) == original)
+    #expect(try await f.local.git.run(["for-each-ref", "--format=%(objectname)", "refs/silver/backups/lfs"]) == original)
+    #expect(try await f.local.git.run(["for-each-ref", "refs/silver/lfs-remote"]).isEmpty)
+    #expect(try await f.local.git.run(["status", "--porcelain=v1", "-z"]) == status)
+    #expect(try await f.local.git.run(["diff", "--cached"]) == staged)
+    #expect(try await f.local.git.run(["stash", "list", "--format=%H"]) == stash)
+    #expect(try String(contentsOf: f.local.url.appendingPathComponent("draft.txt"), encoding: .utf8) == "working draft\n")
+    #expect(try await f.local.git.load().commits.first?.subject == "Add vacation reel")
+    #expect(try await f.local.git.load().commits.first?.body == "Keep the full video.")
+    if publish { #expect(try String(contentsOf: hook, encoding: .utf8) == hookScript) }
+    // Future uploads must also work when hooks are disabled, as in this fixture.
+    try await f.commit(f.local, path: path, text: "new video bytes", summary: "Replace reel")
+    try await f.local.git.push()
+    #expect(try await f.remoteHead() == f.local.git.run(["rev-parse", "HEAD"]))
+}
+
+@Test func largeFileRecoveryHandlesOlderDeletedFilesAndDivergence() async throws {
+    let f = try await SyncFixture.make()
+    defer { f.clean() }
+    try await rejectLargeFiles(at: f.remote)
+    try writeLargeFile(f.local, path: "old.mp4")
+    _ = try await f.local.git.run(["add", "old.mp4"])
+    try await f.local.git.commit(summary: "Add old video", body: "")
+    _ = try await f.local.git.run(["rm", "old.mp4"])
+    try await f.local.git.commit(summary: "Remove old video", body: "")
+    try await f.commit(f.peer, path: "remote.txt", text: "incoming", summary: "Remote change")
+    try await f.peer.git.push()
+    let remoteHead = try await f.remoteHead()
+    try await f.local.git.push()
+    #expect(try await f.remoteHead() == f.local.git.run(["rev-parse", "HEAD"]))
+    _ = try await f.local.git.run(["merge-base", "--is-ancestor", remoteHead.trimmingCharacters(in: .whitespacesAndNewlines), "HEAD"])
+    let subjects = try await f.local.git.load().commits.map(\.subject)
+    #expect(subjects.contains("Add old video") && subjects.contains("Remove old video") && subjects.contains("Remote change"))
+    #expect(!FileManager.default.fileExists(atPath: f.local.url.appendingPathComponent("old.mp4").path))
+    #expect(try await f.local.git.run(["show", "HEAD~2:old.mp4"]).hasPrefix("version https://git-lfs.github.com/spec/v1"))
+}
+
+@Test func largeFileRecoveryLeavesPublishedHistoryOnOtherRemotesAlone() async throws {
+    let f = try await SyncFixture.make()
+    defer { f.clean() }
+    try await rejectLargeFiles(at: f.remote)
+    try writeLargeFile(f.local, path: "published.mp4")
+    _ = try await f.local.git.run(["add", "published.mp4"])
+    try await f.local.git.commit(summary: "Already published elsewhere", body: "")
+    let original = try await f.local.git.run(["rev-parse", "HEAD"])
+    let other = f.remote.deletingLastPathComponent().appendingPathComponent("Silver Published \(UUID().uuidString).git")
+    defer { try? FileManager.default.removeItem(at: other) }
+    _ = try await GitRunner.run(["clone", "--bare", "--", f.local.url.path, other.path])
+    _ = try await f.local.git.run(["remote", "add", "other", other.path])
+    do {
+        try await f.local.git.push()
+        Issue.record("Already published commits must not be rewritten automatically")
+    } catch { #expect(error.localizedDescription.contains("unpublished commits")) }
+    #expect(try await f.local.git.run(["rev-parse", "HEAD"]) == original)
+    #expect(try await GitRunner.run(["rev-parse", "refs/heads/main"], at: other) == original)
+    #expect(try await f.local.git.run(["for-each-ref", "refs/silver/lfs-remote"]).isEmpty)
+    #expect(!FileManager.default.fileExists(atPath: f.local.url.appendingPathComponent(".gitattributes").path))
+}
+
+@Test func largeFileRejectionDetectionDoesNotTreatOtherHooksAsFileLimits() {
+    #expect(GitLargeFileRecovery.isRejection("remote: error: File video.mp4 exceeds GitHub's file size limit of 100.00 MB\nremote: error: GH001: Large files detected."))
+    #expect(!GitLargeFileRecovery.isRejection("remote: pre-receive hook declined"))
+    #expect(!GitLargeFileRecovery.isRejection("remote: Git LFS storage quota exceeded"))
+    #expect(!GitLargeFileRecovery.isRejection("remote: error: GH001: Large files detected."))
+}
+
+@Test func largeFileRecoveryPublishesAnInitialCommit() async throws {
+    let f = try await Fixture.make()
+    defer { f.clean() }
+    let remote = f.url.deletingLastPathComponent().appendingPathComponent("Silver Initial LFS \(UUID().uuidString).git")
+    defer { try? FileManager.default.removeItem(at: remote) }
+    _ = try await GitRunner.run(["init", "--bare", "--quiet", "--", remote.path])
+    try await rejectLargeFiles(at: remote)
+    _ = try await f.git.run(["remote", "add", "origin", remote.path])
+    try writeLargeFile(f, path: "first.mp4")
+    _ = try await f.git.run(["add", "first.mp4"])
+    try await f.git.commit(summary: "Initial video", body: "")
+    try await f.git.publish()
+    #expect(await f.git.upstream() == "origin/main")
+    #expect(try await f.git.run(["show", "HEAD:first.mp4"]).hasPrefix("version https://git-lfs.github.com/spec/v1"))
+    #expect(try await GitRunner.run(["rev-parse", "refs/heads/main"], at: remote) == f.git.run(["rev-parse", "HEAD"]))
+    #expect(try await f.git.load().files.isEmpty)
+}
+
+@Test func failedLargeFileMigrationLeavesOriginalWorkAndHistoryIntact() async throws {
+    let f = try await SyncFixture.make()
+    defer { f.clean() }
+    try await rejectLargeFiles(at: f.remote)
+    try f.local.write("attributes.txt", "*.txt text\n")
+    try FileManager.default.createSymbolicLink(atPath: f.local.url.appendingPathComponent(".gitattributes").path, withDestinationPath: "attributes.txt")
+    try writeLargeFile(f.local, path: "video.mp4")
+    _ = try await f.local.git.run(["add", "--all"])
+    try await f.local.git.commit(summary: "Add video and attributes", body: "")
+    let head = try await f.local.git.run(["rev-parse", "HEAD"])
+    let remoteHead = try await f.remoteHead()
+    try f.local.write("draft.txt", "staged\n")
+    _ = try await f.local.git.run(["add", "draft.txt"])
+    try f.local.write("draft.txt", "unstaged\n")
+    let status = try await f.local.git.run(["status", "--porcelain=v1", "-z"])
+    let staged = try await f.local.git.run(["diff", "--cached"])
+    await #expect(throws: (any Error).self) { try await f.local.git.push() }
+    #expect(try await f.local.git.run(["rev-parse", "HEAD"]) == head)
+    #expect(try await f.remoteHead() == remoteHead)
+    #expect(try await f.local.git.run(["status", "--porcelain=v1", "-z"]) == status)
+    #expect(try await f.local.git.run(["diff", "--cached"]) == staged)
+    #expect(try String(contentsOf: f.local.url.appendingPathComponent("draft.txt"), encoding: .utf8) == "unstaged\n")
+    #expect(try await f.local.git.run(["for-each-ref", "refs/silver/lfs-remote"]).isEmpty)
+}
+
+@Test func parsesPushTransferPhasesAndSpeed() {
+    let writing = GitTransferProgress.parse("Writing objects:  42% (21/50), 12.30 MiB | 4.10 MiB/s")
+    #expect(writing?.phase == "Uploading")
+    #expect(writing?.fraction == 0.42)
+    #expect(writing?.transferred == "12.30 MiB")
+    #expect(writing?.speed == "4.10 MiB/s")
+    let lfs = GitTransferProgress.parse("Uploading LFS objects: 100% (2/2), 210 MB | 35 MB/s, done.")
+    #expect(lfs?.phase == "Uploading large files")
+    #expect(lfs?.fraction == 1)
+    #expect(lfs?.speed == "35 MB/s")
+    #expect(GitTransferProgress.parse("Compressing objects:  25% (1/4)")?.fraction == 0.25)
+    #expect(GitTransferProgress.parse("Counting objects: 100% (4/4), done.")?.speed == nil)
+    #expect(GitTransferProgress.parse("Enumerating objects: 4, done.")?.fraction == nil)
+    #expect(GitTransferProgress.parse("remote: Writing objects: 50% (1/2)") == nil)
+    #expect(GitTransferProgress.parse("Writing objects: 150% (3/2)") == nil)
+    #expect(GitTransferProgress.parse("fatal: unable to connect") == nil)
+}
+
+private actor ProgressRecords {
+    var lines: [(String, Date)] = []
+    var samples: [GitTransferProgress] = []
+    func record(_ line: String) { lines.append((line, Date())) }
+    func record(_ sample: GitTransferProgress) { samples.append(sample) }
+}
+
+@Test func streamsCarriageReturnsAndPartialUTF8BeforeCommandExits() async throws {
+    let records = ProgressRecords()
+    let script = "!printf 'first\\r'; printf '\\303' >&2; sleep 0.2; printf '\\251\\r' >&2; sleep 1; printf 'last'"
+    let output = try await GitRunner.run(["-c", "alias.silver-progress=" + script, "silver-progress"], progress: { line in
+        await records.record(line)
+    })
+    let finished = Date()
+    let lines = await records.lines
+    #expect(output == "first\rlast")
+    #expect(lines.map(\.0).contains("é"))
+    #expect(lines.map(\.0).contains("last"))
+    let first = try #require(lines.first { $0.0 == "first" })
+    #expect(finished.timeIntervalSince(first.1) > 0.5)
+}
+
+@Test func streamedGitFailurePreservesDiagnosticAndPorcelainOutput() async throws {
+    let records = ProgressRecords()
+    do {
+        _ = try await GitRunner.run(["-c", "alias.silver-failure=!printf 'porcelain'; printf 'rejected\\r' >&2; exit 1", "silver-failure"], progress: { line in
+            await records.record(line)
+        })
+        Issue.record("Expected the command to fail")
+    } catch let failure as GitFailure {
+        #expect(failure.standardOutput == "porcelain")
+        #expect(failure.message == "rejected")
+    }
+    #expect(await records.lines.map(\.0).contains("rejected"))
+}
+
+@Test func publishAndPushReportProgressToLocalRemote() async throws {
+    let f = try await Fixture.make()
+    defer { f.clean() }
+    let remote = f.url.appendingPathComponent("remote.git")
+    _ = try await GitRunner.run(["init", "--bare", remote.path])
+    _ = try await f.git.run(["remote", "add", "origin", remote.path])
+    try f.write("file.txt", "initial\n")
+    _ = try await f.git.run(["add", "file.txt"])
+    try await f.git.commit(summary: "Initial", body: "")
+    let publishing = ProgressRecords()
+    try await f.git.publish(progress: { await publishing.record($0) })
+    #expect(try await f.git.load().branches.first(where: \.current)?.upstream == "origin/main")
+    #expect(await publishing.samples.contains { $0.phase == "Uploading" && $0.fraction == 1 })
+    try f.write("file.txt", "updated\n")
+    _ = try await f.git.run(["add", "file.txt"])
+    try await f.git.commit(summary: "Update", body: "")
+    let pushing = ProgressRecords()
+    try await f.git.push(progress: { await pushing.record($0) })
+    #expect(await pushing.samples.contains { $0.phase == "Uploading" && $0.fraction == 1 })
+    #expect(try await GitRunner.run(["show", "main:file.txt"], at: remote) == "updated\n")
+}

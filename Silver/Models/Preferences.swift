@@ -32,6 +32,28 @@ enum ProjectColor: String, CaseIterable, Codable, Identifiable {
     }
 }
 
+struct ProjectGroup: Codable, Identifiable, Hashable {
+    var id = UUID()
+    var name: String
+    var isExpanded = true
+    var symbol = "folder.fill"
+    var color: ProjectColor = .blue
+    var iconFile: String?
+}
+
+extension ProjectGroup {
+    private enum CodingKeys: String, CodingKey { case id, name, isExpanded, symbol, color, iconFile }
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(UUID.self, forKey: .id)
+        name = try values.decode(String.self, forKey: .name)
+        isExpanded = try values.decodeIfPresent(Bool.self, forKey: .isExpanded) ?? true
+        symbol = try values.decodeIfPresent(String.self, forKey: .symbol) ?? "folder.fill"
+        color = try values.decodeIfPresent(ProjectColor.self, forKey: .color) ?? .blue
+        iconFile = try values.decodeIfPresent(String.self, forKey: .iconFile)
+    }
+}
+
 struct Project: Codable, Identifiable, Hashable {
     var id: UUID = UUID()
     var path: String
@@ -39,6 +61,7 @@ struct Project: Codable, Identifiable, Hashable {
     var color: ProjectColor = .blue
     var symbol: String = "folder.fill"
     var iconFile: String?
+    var groupID: UUID?
     var pinned = false
     var lastOpened = Date()
     var url: URL { URL(fileURLWithPath: path) }

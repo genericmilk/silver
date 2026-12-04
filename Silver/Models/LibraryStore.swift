@@ -3,6 +3,7 @@ import SwiftUI
 @MainActor @Observable
 final class LibraryStore {
     var projects: [Project] = []
+    var groups: [ProjectGroup] = []
     var activeProject: Project?
     var error: String?
     var isOpening = false
@@ -13,6 +14,10 @@ final class LibraryStore {
     var clonedRepository: URL?
 
     init() {
+        if let data = UserDefaults.standard.data(forKey: "projectGroups"),
+           let groups = try? JSONDecoder().decode([ProjectGroup].self, from: data) {
+            self.groups = groups
+        }
         if let data = UserDefaults.standard.data(forKey: "projects"), let projects = try? JSONDecoder().decode([Project].self, from: data) {
             self.projects = projects
         }
@@ -23,6 +28,7 @@ final class LibraryStore {
     }
 
     func save() {
+        if let data = try? JSONEncoder().encode(groups) { UserDefaults.standard.set(data, forKey: "projectGroups") }
         if let data = try? JSONEncoder().encode(projects) { UserDefaults.standard.set(data, forKey: "projects") }
     }
 
@@ -33,6 +39,39 @@ final class LibraryStore {
     }
 
     func remove(_ project: Project) { projects.removeAll { $0.id == project.id }; save() }
+
+    func saveGroup(_ value: ProjectGroup) {
+        var group = value
+        group.name = group.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !group.name.isEmpty else { return }
+        if let index = groups.firstIndex(where: { $0.id == group.id }) {
+            groups[index] = group
+        } else {
+            groups.append(group)
+        }
+        save()
+    }
+
+    func toggleGroup(_ group: ProjectGroup) {
+        guard let index = groups.firstIndex(where: { $0.id == group.id }) else { return }
+        groups[index].isExpanded.toggle()
+        save()
+    }
+
+    func removeGroup(_ group: ProjectGroup) {
+        groups.removeAll { $0.id == group.id }
+        for index in projects.indices where projects[index].groupID == group.id {
+            projects[index].groupID = nil
+        }
+        if activeProject?.groupID == group.id { activeProject?.groupID = nil }
+        save()
+    }
+
+    func move(_ project: Project, to group: ProjectGroup?) {
+        var project = project
+        project.groupID = group?.id
+        update(project)
+    }
 
     func open(_ url: URL) async {
         guard !isOpening else { return }

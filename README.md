@@ -76,7 +76,7 @@ Every changed file starts checked. Uncheck what you don't want and commit. Silve
 <td width="50%" valign="top">
 
 ### ⑂ Branches
-Create, switch, fetch, pull and push. Pull automatically merges diverged history, and a push rejected by incoming commits fetches, merges and retries. Uncommitted work and staging are preserved; conflicting commits cancel the update and leave your work intact. If uncommitted work blocks a switch, **Bring Changes** carries it to the new branch, and Silver keeps a backup if anything conflicts.
+Create, switch, fetch, pull and push. Pull automatically merges diverged history, and a push rejected by incoming commits fetches, merges and retries. GitHub large-file rejections automatically move files over 100 MiB in unpublished commits to Git LFS and retry the upload. Silver keeps the original commits as a local recovery backup. Uncommitted work and staging are preserved; conflicting commits cancel the update and leave your work intact. If uncommitted work blocks a switch, **Bring Changes** carries it to the new branch, and Silver keeps a backup if anything conflicts.
 
 </td>
 </tr>
@@ -158,13 +158,15 @@ cd silver
 
 Or open `Silver.xcodeproj` and run the **Silver** scheme. `project.yml` is the [XcodeGen](https://github.com/yonaskolb/XcodeGen) source; after changing the project structure, run `xcodegen generate`. The checked-in project builds without XcodeGen.
 
+The first build downloads checksum-verified Git LFS 3.8.1 binaries from the official release and bundles a universal helper. Subsequent builds use the cached copy. No separate Git LFS installation is needed to use Silver.
+
 ### Tests
 
 ```sh
-swift test
+./scripts/test.sh
 ```
 
-The tests use disposable local repositories and local bare remotes, so they need no network access or credentials. They cover commits with bodies, selected-file commits that leave excluded work alone, staging, literal filenames, branch switching with Bring Changes and conflict backups, failed-switch recovery, detached HEAD, rename detection, binary and media previews, diff alignment, cloning, fetching, pulling, pushing, automatic divergence recovery, preserved uncommitted work, and conflict rollback.
+The test script prepares the same Git LFS helper used by the app. After that initial download, the tests use disposable local repositories and local bare remotes, so they need no network access or credentials. They cover commits with bodies, selected-file commits that leave excluded work alone, staging, literal filenames, branch switching with Bring Changes and conflict backups, failed-switch recovery, detached HEAD, rename detection, binary and media previews, diff alignment, cloning, fetching, pulling, pushing, automatic divergence recovery, large-file rejection and LFS uploads, preserved uncommitted work, and conflict rollback. With Git LFS already on your PATH, you can also run `swift test` directly.
 
 <details>
 <summary><b>Implementation notes</b></summary>

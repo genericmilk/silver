@@ -37,6 +37,10 @@ struct RepositoryView: View {
                 .id(store.section)
                 .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 8)), removal: .opacity))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                if let progress = store.pushProgress {
+                    Divider()
+                    PushProgressView(progress: progress)
+                }
             }
             .frame(minWidth: 650, maxWidth: .infinity, maxHeight: .infinity)
             .ignoresSafeArea(.container, edges: .top)
@@ -89,28 +93,39 @@ struct RepositoryView: View {
         List(selection: $store.section) {
             Section("Repository") {
                 ForEach(RepositorySection.allCases.filter { $0 != .branches || !preferences.layout.showSidebarBranches }) { section in
-                    HStack {
-                        Label(section.rawValue, systemImage: section.symbol)
-                        Spacer()
-                        if section == .changes, !store.files.isEmpty {
-                            Text("\(store.files.count)").font(.caption).foregroundStyle(.secondary)
+                    HStack(spacing: 10) {
+                        Image(systemName: section.symbol).foregroundStyle(.tint).frame(width: 20)
+                        Text(section.rawValue).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                        if section == .changes {
+                            Text("\(store.files.count)").font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                                .fixedSize().frame(width: 32, alignment: .trailing)
                                 .contentTransition(.numericText(value: Double(store.files.count)))
                                 .animation(preferences.motion(), value: store.files.count)
+                                .accessibilityLabel("\(store.files.count) changed files")
                         }
-                    }.tag(section)
+                    }.frame(maxWidth: .infinity, alignment: .leading).tag(section)
                 }
             }
             if preferences.layout.showSidebarBranches { Section {
                 ForEach((store.snapshot?.branches ?? []).filter { !$0.remote }.prefix(12)) { branch in
                     Button { Task { await store.switchBranch(branch) } } label: {
-                        HStack {
-                            Label(branch.name, systemImage: "arrow.triangle.branch").lineLimit(1)
-                            Spacer()
-                            if branch.current { Image(systemName: "checkmark").font(.caption.weight(.semibold)).foregroundStyle(.secondary) }
-                        }
+                        HStack(spacing: 10) {
+                            Image(systemName: "arrow.triangle.branch").foregroundStyle(.tint).frame(width: 20)
+                            Text(branch.name).lineLimit(1).truncationMode(.middle)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            Image(systemName: "checkmark").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                                .frame(width: 32, alignment: .trailing).opacity(branch.current ? 1 : 0)
+                                .accessibilityHidden(true)
+                        }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                            .accessibilityValue(branch.current ? "Current branch" : "")
                     }.buttonStyle(.plain).disabled(store.isBusy)
                 }
-                Button { store.showNewBranch = true } label: { Label("New Branch…", systemImage: "plus") }
+                Button { store.showNewBranch = true } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "plus").foregroundStyle(.tint).frame(width: 20)
+                        Text("New Branch…").frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
                     .buttonStyle(.plain).foregroundStyle(.secondary).disabled(store.isBusy)
             } header: {
                 Button("Branches") { store.section = .branches }.buttonStyle(.plain)
@@ -176,5 +191,24 @@ struct NewBranchView: View {
                 }.keyboardShortcut(.defaultAction).disabled(name.isEmpty)
             }
         }.padding(24).frame(width: 420).disabled(busy).interactiveDismissDisabled(busy)
+    }
+}
+
+struct PushProgressView: View {
+    let progress: GitTransferProgress
+    var body: some View {
+        VStack(spacing: 6) {
+            HStack(spacing: 12) {
+                Text(progress.phase)
+                if let fraction = progress.fraction {
+                    Text(fraction, format: .percent.precision(.fractionLength(0))).monospacedDigit()
+                }
+                Spacer()
+                if let transferred = progress.transferred { Text(transferred).foregroundStyle(.secondary) }
+                if let speed = progress.speed { Text(speed).monospacedDigit().foregroundStyle(.secondary) }
+            }.font(.caption)
+            ProgressView(value: progress.fraction).progressViewStyle(.linear)
+                .accessibilityLabel(progress.phase)
+        }.padding(.horizontal, 16).padding(.vertical, 10)
     }
 }

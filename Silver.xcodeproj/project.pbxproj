@@ -31,6 +31,7 @@
 		8DF8CB1B57F3D70CDA8248B4 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = F1E26C1BA5BE76D379D1E3DF /* Assets.xcassets */; };
 		965068F10CEBAEF0DF656581 /* WorkspaceSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0098C3E985A9660D26CE7A1C /* WorkspaceSettings.swift */; };
 		9EF8CC9C79901A64647C1FD0 /* EditorSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2FE9DFE5F64507108E8F102D /* EditorSettings.swift */; };
+		9F507AE0C5447817C0132E52 /* GitLargeFileRecovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 470BA978519007862D89E7FD /* GitLargeFileRecovery.swift */; };
 		A33CC449D3560F6A58B6ECE7 /* MediaComparisonView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8366544F88D7A582D81A586A /* MediaComparisonView.swift */; };
 		A623C40D88458EAB872DDF94 /* MediaImageDecoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 224B228A38768053849731EE /* MediaImageDecoder.swift */; };
 		A757CEB6892BC350D8813219 /* CommitPrompt.swift in Sources */ = {isa = PBXBuildFile; fileRef = EAB369663AC328F486EE8884 /* CommitPrompt.swift */; };
@@ -62,6 +63,7 @@
 		3F8B265FF6000220BEC10F63 /* ProjectIconStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectIconStorage.swift; sourceTree = "<group>"; };
 		4284B2E8C96EEBB1F3366225 /* Preferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Preferences.swift; sourceTree = "<group>"; };
 		4700A6B0CB3DFF0AFF388B8A /* AnimatedProjectIcon.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnimatedProjectIcon.swift; sourceTree = "<group>"; };
+		470BA978519007862D89E7FD /* GitLargeFileRecovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitLargeFileRecovery.swift; sourceTree = "<group>"; };
 		58BEB0CD8A00667B288500A0 /* DiffDocument.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiffDocument.swift; sourceTree = "<group>"; };
 		6F7B3770B09A494830A0BBC6 /* GitModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitModels.swift; sourceTree = "<group>"; };
 		76CB8536899F382847AD06E0 /* LibraryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryStore.swift; sourceTree = "<group>"; };
@@ -92,6 +94,7 @@
 				EAB369663AC328F486EE8884 /* CommitPrompt.swift */,
 				58BEB0CD8A00667B288500A0 /* DiffDocument.swift */,
 				29D93BC8B35C4022C2BF76BD /* DiffLayout.swift */,
+				470BA978519007862D89E7FD /* GitLargeFileRecovery.swift */,
 				6F7B3770B09A494830A0BBC6 /* GitModels.swift */,
 				1DD3814CD337DDEAA841253F /* GitRepository.swift */,
 				09CDBC7FF7E2FE25B7DD2E95 /* GitRunner.swift */,
@@ -194,6 +197,7 @@
 			buildPhases = (
 				C55A408A7F8862EB8DD8D385 /* Sources */,
 				BC270CA153E7C67B1915FF3B /* Resources */,
+				BFD0FFBFA8CA7D6727026158 /* Embed Git LFS */,
 			);
 			buildRules = (
 			);
@@ -251,6 +255,31 @@
 		};
 /* End PBXResourcesBuildPhase section */
 
+/* Begin PBXShellScriptBuildPhase section */
+		BFD0FFBFA8CA7D6727026158 /* Embed Git LFS */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"$(SRCROOT)/scripts/prepare-git-lfs.sh",
+			);
+			name = "Embed Git LFS";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/git-lfs",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/GitLFS-LICENSE.md",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "/bin/bash \"$SRCROOT/scripts/prepare-git-lfs.sh\"";
+		};
+/* End PBXShellScriptBuildPhase section */
+
 /* Begin PBXSourcesBuildPhase section */
 		C55A408A7F8862EB8DD8D385 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
@@ -267,6 +296,7 @@
 				63678D241B09873425ACBC02 /* DiffLayout.swift in Sources */,
 				07A52C143A80EE73CB4A02E7 /* DiffView.swift in Sources */,
 				9EF8CC9C79901A64647C1FD0 /* EditorSettings.swift in Sources */,
+				9F507AE0C5447817C0132E52 /* GitLargeFileRecovery.swift in Sources */,
 				E657AE43B0FC18482704C27A /* GitModels.swift in Sources */,
 				0F28BB52CB3E78189BA07B5C /* GitRepository.swift in Sources */,
 				EA1CC26318C56EEE22ACA933 /* GitRunner.swift in Sources */,
@@ -303,6 +333,7 @@
 				COMBINE_HIDPI_IMAGES = YES;
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = Silver;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
@@ -385,6 +416,7 @@
 				COMBINE_HIDPI_IMAGES = YES;
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = Silver;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";

@@ -18,6 +18,7 @@ final class RepositoryStore {
     var isBusy = false
     var error: String?
     var activity = ""
+    var pushProgress: GitTransferProgress?
     var selectedCommitID: String?
     var selectedFileID: String?
     var summary = "" { didSet { saveDraft() } }
@@ -178,7 +179,7 @@ final class RepositoryStore {
 
     func publishBranch() async {
         await perform("Pushing…") {
-            do { try await self.git.publish() }
+            do { try await self.transfer(publishing: true) }
             catch { try? await self.reload(); throw error }
             try await self.reload()
         }
@@ -186,11 +187,21 @@ final class RepositoryStore {
 
     /// Pushes, publishing a branch that has no upstream yet. Returns false when it asks the user first.
     private func pushBranch(publish: Bool) async throws -> Bool {
-        guard await git.upstream() == nil else { try await git.push(); return true }
-        if publish { try await git.publish(); return true }
+        guard await git.upstream() == nil else { try await transfer(publishing: false); return true }
+        if publish { try await transfer(publishing: true); return true }
         pendingPublish = try await git.publishRemote()
         return false
     }
+    private func transfer(publishing: Bool) async throws {
+        pushProgress = GitTransferProgress()
+        defer { pushProgress = nil }
+        let progress: @Sendable (GitTransferProgress) async -> Void = { sample in
+            await MainActor.run { self.pushProgress = sample }
+        }
+        if publishing { try await git.publish(progress: progress) }
+        else { try await git.push(progress: progress) }
+    }
+
     func discard(_ request: DiscardRequest) async {
         await perform("Discarding changes…") {
             for file in request.files { try await self.git.discard(file, includingStaged: request.includingStaged) }

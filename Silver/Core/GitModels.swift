@@ -146,3 +146,38 @@ public enum GitParser {
         return files
     }
 }
+
+/// A real Git transfer sample. Fractions describe the named phase, rather than an estimated upload.
+public struct GitTransferProgress: Equatable, Sendable {
+    public let phase: String
+    public let fraction: Double?
+    public let transferred: String?
+    public let speed: String?
+
+    public init(phase: String = "Connecting…", fraction: Double? = nil, transferred: String? = nil, speed: String? = nil) {
+        self.phase = phase
+        self.fraction = fraction
+        self.transferred = transferred
+        self.speed = speed
+    }
+
+    public static func parse(_ line: String) -> GitTransferProgress? {
+        let phases = ["Counting objects": "Counting objects", "Compressing objects": "Compressing objects",
+                      "Writing objects": "Uploading", "Uploading LFS objects": "Uploading large files"]
+        for (prefix, phase) in phases {
+            guard line.hasPrefix(prefix + ":") else { continue }
+            let detail = line.dropFirst(prefix.count + 1).trimmingCharacters(in: .whitespaces)
+            guard let percent = detail.firstIndex(of: "%"), let number = Double(detail[..<percent]),
+                  (0...100).contains(number) else { return nil }
+            var transferred: String?
+            var speed: String?
+            if let pipe = detail.firstIndex(of: "|"), let close = detail[..<pipe].lastIndex(of: ")") {
+                transferred = detail[detail.index(after: close)..<pipe].trimmingCharacters(in: CharacterSet(charactersIn: ", "))
+                speed = detail[detail.index(after: pipe)...].split(separator: ",").first.map { $0.trimmingCharacters(in: .whitespaces) }
+            }
+            return GitTransferProgress(phase: phase, fraction: number / 100, transferred: transferred, speed: speed)
+        }
+        if line.hasPrefix("Enumerating objects:") { return GitTransferProgress(phase: "Preparing objects…") }
+        return nil
+    }
+}

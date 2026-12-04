@@ -5,6 +5,7 @@ struct ProjectPickerView: View {
     @Environment(Preferences.self) private var preferences
     @State private var search = ""
     @State private var selected: UUID?
+    @State private var editingGroup: ProjectGroup?
 
     private var projects: [Project] {
         let items = library.sortedProjects.filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) || $0.path.localizedCaseInsensitiveContains(search) }
@@ -40,6 +41,8 @@ struct ProjectPickerView: View {
                         Button("Open Repository…", action: library.chooseRepository)
                         Button("Clone Repository…") { library.showClone = true }
                         Button("New Repository…", action: library.createRepository)
+                        Divider()
+                        Button("New Group…") { editGroup(nil) }
                     } label: { Image(systemName: "plus") }
                     .menuStyle(.borderlessButton).fixedSize().help("Add a project")
                 }.padding(.horizontal, 24).padding(.top, 26).padding(.bottom, 18)
@@ -54,22 +57,39 @@ struct ProjectPickerView: View {
                 }
                 .padding(7).background(.quaternary, in: RoundedRectangle(cornerRadius: 7))
                 .padding(.horizontal, 24).padding(.bottom, 14)
-                if library.projects.isEmpty {
+                if library.projects.isEmpty && library.groups.isEmpty {
                     ContentUnavailableView {
                         Label("Your next great project", systemImage: "folder.badge.plus")
                     } description: {
                         Text("Open an existing repository, or start something new.")
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else if projects.isEmpty {
+                } else if projects.isEmpty && !search.isEmpty {
                     ContentUnavailableView.search(text: search).frame(maxHeight: .infinity)
                 } else {
                     List(selection: $selected) {
-                        let pinned = projects.filter(\.pinned)
+                        let ungrouped = projects.filter { project in !library.groups.contains { $0.id == project.groupID } }
+                        let pinned = ungrouped.filter(\.pinned)
                         if !pinned.isEmpty {
                             Section("Pinned") { ForEach(pinned) { project in projectRow(project) } }
                         }
-                        Section("Recent") { ForEach(projects.filter { !$0.pinned }) { project in projectRow(project) } }
+                        if !ungrouped.filter({ !$0.pinned }).isEmpty {
+                            Section("Recent") { ForEach(ungrouped.filter { !$0.pinned }) { project in projectRow(project) } }
+                        }
+                        ForEach(library.groups) { group in
+                            let members = projects.filter { $0.groupID == group.id }
+                            if search.isEmpty || !members.isEmpty {
+                                Section {
+                                    if group.isExpanded || !search.isEmpty {
+                                        ForEach(members) { project in projectRow(project) }
+                                        if members.isEmpty {
+                                            Text("No projects").font(.callout).foregroundStyle(.tertiary)
+                                                .padding(.vertical, 8).selectionDisabled()
+                                        }
+                                    }
+                                } header: { groupHeader(group) }
+                            }
+                        }
                     }
                     .listStyle(.inset)
                     .onKeyPress(.return) {
@@ -84,6 +104,9 @@ struct ProjectPickerView: View {
             .revealOnAppear(delay: 0.1)
             .background(.background.secondary)
         }
+        .sheet(item: $editingGroup) { group in
+            ProjectGroupEditor(group: group, isAdding: !library.groups.contains { $0.id == group.id })
+        }
         .navigationTitle("Silver")
         .toolbar {
             ToolbarSpacer(.flexible)
@@ -93,6 +116,35 @@ struct ProjectPickerView: View {
         .ignoresSafeArea(.container, edges: .top)
         .disabled(library.isOpening)
         .animation(preferences.motion(.easeInOut(duration: 0.2)), value: library.projects.count)
+    }
+
+    private func editGroup(_ group: ProjectGroup?) {
+        editingGroup = group ?? ProjectGroup(name: "")
+    }
+
+    private func groupHeader(_ group: ProjectGroup) -> some View {
+        HStack {
+            Button { library.toggleGroup(group) } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: group.isExpanded || !search.isEmpty ? "chevron.down" : "chevron.right")
+                        .font(.caption2).frame(width: 10)
+                    Group {
+                        if let image = ProjectIconStorage.image(group.iconFile) {
+                            Image(nsImage: image).resizable().scaledToFill().clipShape(RoundedRectangle(cornerRadius: 3))
+                        } else {
+                            Image(systemName: group.symbol).foregroundStyle(group.color.color)
+                        }
+                    }.frame(width: 18, height: 18)
+                    Text(group.name)
+                }.contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityValue(group.isExpanded ? "Expanded" : "Collapsed")
+            Spacer()
+            Menu {
+                Button("Edit Group…") { editGroup(group) }
+                Button("Remove Group") { library.removeGroup(group) }
+            } label: { Image(systemName: "ellipsis") }
+                .menuStyle(.borderlessButton).fixedSize().help("Group options")
+        }.accessibilityElement(children: .contain)
     }
 
     private func openFirstProject() {
@@ -127,6 +179,12 @@ struct ProjectPickerView: View {
         .contextMenu {
             Button("Open") { Task { await library.open(project.url) } }
             Button(project.pinned ? "Unpin" : "Pin") { var item = project; item.pinned.toggle(); library.update(item) }
+            Menu("Move to Group") {
+                Button("None") { library.move(project, to: nil) }
+                ForEach(library.groups) { group in
+                    Button(group.name) { library.move(project, to: group) }
+                }
+            }
             Button("Customise…") { library.editingProject = project }
             Button("Show in Finder") { NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: project.path) }
             Divider()
