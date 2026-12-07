@@ -89,49 +89,48 @@ struct RepositoryView: View {
         min(max(savedSidebarWidth, sidebarWidthRange.lowerBound), sidebarWidthRange.upperBound)
     }
 
+    // A plain stack rather than a sidebar List: the List's rows didn't follow the sidebar's width, so labels
+    // truncated at the same point no matter how wide the sidebar was dragged.
     private var sidebar: some View {
-        List(selection: $store.section) {
-            Section("Repository") {
+        ScrollView(.vertical) {
+            VStack(alignment: .leading, spacing: 2) {
+                SidebarHeader(title: "Repository")
                 ForEach(RepositorySection.allCases.filter { $0 != .branches || !preferences.layout.showSidebarBranches }) { section in
-                    HStack(spacing: 10) {
-                        Image(systemName: section.symbol).foregroundStyle(.tint).frame(width: 20)
-                        Text(section.rawValue).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                    SidebarRow(title: section.rawValue, symbol: section.symbol, selected: store.section == section) {
+                        store.section = section
+                    } trailing: {
                         if section == .changes {
-                            Text("\(store.files.count)").font(.caption).monospacedDigit().foregroundStyle(.secondary)
-                                .fixedSize().frame(width: 32, alignment: .trailing)
+                            Text("\(store.files.count)").font(.system(size: max(11, preferences.layout.interfaceSize - 2))).monospacedDigit().foregroundStyle(.secondary)
                                 .contentTransition(.numericText(value: Double(store.files.count)))
                                 .animation(preferences.motion(), value: store.files.count)
                                 .accessibilityLabel("\(store.files.count) changed files")
                         }
-                    }.frame(maxWidth: .infinity, alignment: .leading).tag(section)
-                }
-            }
-            if preferences.layout.showSidebarBranches { Section {
-                ForEach((store.snapshot?.branches ?? []).filter { !$0.remote }.prefix(12)) { branch in
-                    Button { Task { await store.switchBranch(branch) } } label: {
-                        HStack(spacing: 10) {
-                            Image(systemName: "arrow.triangle.branch").foregroundStyle(.tint).frame(width: 20)
-                            Text(branch.name).lineLimit(1).truncationMode(.middle)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            Image(systemName: "checkmark").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                                .frame(width: 32, alignment: .trailing).opacity(branch.current ? 1 : 0)
-                                .accessibilityHidden(true)
-                        }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-                            .accessibilityValue(branch.current ? "Current branch" : "")
-                    }.buttonStyle(.plain).disabled(store.isBusy)
-                }
-                Button { store.showNewBranch = true } label: {
-                    HStack(spacing: 10) {
-                        Image(systemName: "plus").foregroundStyle(.tint).frame(width: 20)
-                        Text("New Branch…").frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
-                    .buttonStyle(.plain).foregroundStyle(.secondary).disabled(store.isBusy)
-            } header: {
-                Button("Branches") { store.section = .branches }.buttonStyle(.plain)
-            } }
+                if preferences.layout.showSidebarBranches {
+                    Button { store.section = .branches } label: { SidebarHeader(title: "Branches") }
+                        .buttonStyle(.plain).help("Show all branches")
+                    ForEach((store.snapshot?.branches ?? []).filter { !$0.remote }.prefix(12)) { branch in
+                        SidebarRow(title: branch.name, symbol: "arrow.triangle.branch", truncation: .middle) {
+                            Task { await store.switchBranch(branch) }
+                        } trailing: {
+                            if branch.current {
+                                Image(systemName: "checkmark").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                                    .accessibilityHidden(true)
+                            }
+                        }
+                        .help(branch.name)
+                        .accessibilityValue(branch.current ? "Current branch" : "")
+                        .disabled(store.isBusy)
+                    }
+                    SidebarRow(title: "New Branch…", symbol: "plus") { store.showNewBranch = true } trailing: { EmptyView() }
+                        .foregroundStyle(.secondary).disabled(store.isBusy)
+                }
+            }
+            .padding(.horizontal, 10).padding(.bottom, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .listStyle(.sidebar)
+        .scrollIndicators(.automatic)
         .safeAreaInset(edge: .top, spacing: 0) {
             Button { store.showProjectSwitcher.toggle() } label: {
                 HStack(spacing: 10) {
@@ -149,9 +148,50 @@ struct RepositoryView: View {
                 .contextMenu { Button("Customise Project…") { library.editingProject = library.activeProject } }
         }
     }
+}
 
+private struct SidebarHeader: View {
+    let title: String
+    @Environment(Preferences.self) private var preferences
+    var body: some View {
+        Text(title).font(.system(size: max(11, preferences.layout.interfaceSize - 2), weight: .semibold)).foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 10).padding(.top, 14).padding(.bottom, 4)
+            .contentShape(Rectangle())
+            .accessibilityAddTraits(.isHeader)
+    }
+}
 
+/// A sidebar row that fills the sidebar's width, truncating its title only when it truly runs out of
+/// room and keeping the trailing accessory (a count or checkmark) pinned to the right edge.
+private struct SidebarRow<Trailing: View>: View {
+    let title: String
+    let symbol: String
+    var selected = false
+    var truncation: Text.TruncationMode = .tail
+    let action: () -> Void
+    @ViewBuilder let trailing: () -> Trailing
+    @Environment(Preferences.self) private var preferences
+    @State private var hovering = false
 
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: symbol).foregroundStyle(.tint).frame(width: 20)
+                Text(title).lineLimit(1).truncationMode(truncation)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                trailing().fixedSize()
+            }
+            .padding(.horizontal, 10)
+            .frame(maxWidth: .infinity, minHeight: preferences.layout.rowHeight + 4, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(Color.primary.opacity(selected ? 0.1 : hovering ? 0.05 : 0)))
+            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
 }
 
 struct RepositoryStoreKey: FocusedValueKey { typealias Value = RepositoryStore }

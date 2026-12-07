@@ -77,7 +77,9 @@ struct RootView: View {
 struct RepositoryCommands: Commands {
     @FocusedValue(\.repositoryStore) private var store
     var body: some Commands {
-        CommandGroup(after: .newItem) {
+        // Silver has nothing to print, so ⌘P switches projects instead. (A group placed after .newItem
+        // never showed up, because the app replaces .newItem.)
+        CommandGroup(replacing: .printItem) {
             Button("Switch Project…") { store?.showProjectSwitcher.toggle() }
                 .keyboardShortcut("p")
                 .disabled(store == nil || store?.isBusy == true || store?.isGenerating == true)

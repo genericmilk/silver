@@ -116,6 +116,10 @@ struct ProjectPickerView: View {
         .ignoresSafeArea(.container, edges: .top)
         .disabled(library.isOpening)
         .animation(preferences.motion(.easeInOut(duration: 0.2)), value: library.projects.count)
+        .task { await library.refreshChangeCounts() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task { await library.refreshChangeCounts() }
+        }
     }
 
     private func editGroup(_ group: ProjectGroup?) {
@@ -164,6 +168,7 @@ struct ProjectPickerView: View {
                 if preferences.layout.showProjectPaths { Text(project.displayPath).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle) }
             }
             Spacer()
+            ChangeCountBadge(count: library.changeCounts[project.id])
             if preferences.layout.showProjectDates { Text(project.lastOpened, style: .relative).font(.caption).foregroundStyle(.tertiary) }
         }
         .padding(.vertical, preferences.layout.rowPadding + 3)

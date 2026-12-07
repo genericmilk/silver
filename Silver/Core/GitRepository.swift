@@ -21,6 +21,11 @@ public struct GitRepository: Sendable {
         return try await snapshot(root: root, branch: branch)
     }
 
+    /// How many files have uncommitted changes, without loading the rest of the snapshot.
+    public func changeCount() async throws -> Int {
+        GitParser.status(try await run(["status", "--porcelain=v1", "-z", "--untracked-files=all"])).count
+    }
+
     private func snapshot(root: URL, branch: String) async throws -> RepositorySnapshot {
         let status = try await run(["status", "--porcelain=v1", "-z", "--untracked-files=all"])
         let branches = try await run(["for-each-ref", "--sort=-committerdate", "--format=%(refname:short)%09%(HEAD)%09%(refname)%09%(upstream:short)", "refs/heads", "refs/remotes"])

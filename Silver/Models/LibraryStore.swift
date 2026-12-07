@@ -12,6 +12,8 @@ final class LibraryStore {
     var editingProject: Project?
     var pendingProject: Project?
     var clonedRepository: URL?
+    /// Pending change counts per project, refreshed whenever a project list is shown.
+    var changeCounts: [UUID: Int] = [:]
 
     init() {
         if let data = UserDefaults.standard.data(forKey: "projectGroups"),
@@ -25,6 +27,22 @@ final class LibraryStore {
 
     var sortedProjects: [Project] {
         projects.sorted { a, b in a.pinned != b.pinned ? a.pinned : a.lastOpened > b.lastOpened }
+    }
+
+    func refreshChangeCounts() async {
+        let targets = projects.map { ($0.id, $0.url) }
+        let counts = await withTaskGroup(of: (UUID, Int?).self) { group in
+            for (id, url) in targets {
+                group.addTask {
+                    guard FileManager.default.fileExists(atPath: url.path) else { return (id, nil) }
+                    return (id, try? await GitRepository(url: url).changeCount())
+                }
+            }
+            var counts: [UUID: Int] = [:]
+            for await (id, count) in group { if let count { counts[id] = count } }
+            return counts
+        }
+        changeCounts = counts
     }
 
     func save() {
