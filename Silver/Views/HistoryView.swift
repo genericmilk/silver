@@ -14,10 +14,16 @@ struct HistoryView: View {
                         .animation(preferences.motion(), value: store.commits.count)
                 }.padding(16)
                 TextField("Search commits", text: $store.search).textFieldStyle(.roundedBorder).padding(.horizontal, 14).padding(.bottom, 12)
+                if let comparison = store.comparison { ComparisonBar(store: store, comparison: comparison) }
                 Divider()
                 if store.commits.isEmpty {
+                    if store.comparison != nil && store.search.isEmpty {
+                        ContentUnavailableView(store.comparisonShowsAhead ? "Nothing Ahead" : "Nothing Behind", systemImage: "checkmark.circle", description: Text(store.comparisonShowsAhead ? "This branch has no commits the other branch is missing." : "This branch already has every commit from the other branch."))
+                            .frame(maxHeight: .infinity)
+                    } else {
                     ContentUnavailableView(store.search.isEmpty ? "No Commits Yet" : "No Matching Commits", systemImage: "clock", description: Text(store.search.isEmpty ? "Your first commit starts the story." : "Try a different name, message, or commit ID."))
                         .frame(maxHeight: .infinity)
+                    }
                 } else {
                     List(selection: $store.selectedCommitID) {
                         ForEach(store.commits) { commit in
@@ -43,7 +49,7 @@ struct HistoryView: View {
                         }
                     }.listStyle(.inset)
                 }
-                Text("Showing the latest 500 commits on this branch.").font(.caption2).foregroundStyle(.tertiary).padding(10)
+                Text(store.comparison == nil ? "Showing the latest 500 commits on this branch." : "Showing up to 500 commits in each direction.").font(.caption2).foregroundStyle(.tertiary).padding(10)
             }
         } trailing: {
             Group {

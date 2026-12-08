@@ -79,6 +79,10 @@ public struct RepositorySnapshot: Sendable {
     public let files: [GitFile]
     public let ahead: Int
     public let behind: Int
+    public var operation: GitOperation? = nil
+    public var stash: GitStashEntry? = nil
+    public var defaultBranch: GitDefaultBranch? = nil
+    public var hosted: HostedRepository? = nil
 }
 
 public enum GitParser {

@@ -19,18 +19,20 @@ struct ChangesView: View {
                         Button("Customise Project…") { library.editingProject = library.activeProject }
                         SettingsLink { Text("Settings…") }
                         Divider()
-                        Button("Check All") { store.selection.setAll(true) }
-                        Button("Uncheck All") { store.selection.setAll(false) }
-                        Divider()
-                        Button("Stage All", action: { Task { await store.stageAll() } }).disabled(store.unstaged.isEmpty)
-                        Button("Unstage All", action: { Task { await store.unstageAll() } }).disabled(store.staged.isEmpty)
-                        Divider()
-                        Button("Discard All Changes…", role: .destructive) { store.pendingDiscard = DiscardRequest(files: store.files, includingStaged: true) }.disabled(store.files.isEmpty)
+                        bulkActions
                     } label: { Image(systemName: "ellipsis.circle") }
                     .menuStyle(.borderlessButton).fixedSize().disabled(store.isBusy)
                 }.padding(.horizontal, 16).padding(.leading, store.sidebarVisible ? 0 : 84)
                     .frame(height: 52).contentShape(Rectangle()).simultaneousGesture(WindowDragGesture())
                 Divider()
+                if let operation = store.operation {
+                    OperationBanner(store: store, operation: operation)
+                    Divider()
+                }
+                if let stash = store.snapshot?.stash {
+                    StashBanner(store: store, stash: stash)
+                    Divider()
+                }
                 if store.files.isEmpty {
                     ContentUnavailableView {
                         Label(store.hasLoaded ? "All up to date" : "Opening repository", systemImage: store.hasLoaded ? "checkmark.circle" : "folder")
@@ -48,7 +50,10 @@ struct ChangesView: View {
                             Text("\(store.checkedFiles.count) of \(store.files.count)").font(.caption).foregroundStyle(.secondary)
                                 .contentTransition(.numericText(value: Double(store.checkedFiles.count)))
                                 .animation(preferences.motion(), value: store.checkedFiles.count)
-                        }.padding(.horizontal, 16).padding(.vertical, 10).disabled(store.isBusy || store.isGenerating)
+                        }.padding(.horizontal, 16).padding(.vertical, 10)
+                            .contentShape(Rectangle())
+                            .contextMenu { bulkActions }
+                            .disabled(store.isBusy || store.isGenerating)
                         List(selection: $store.selectedFileID) {
                             ForEach(store.files) { file in fileRow(file) }
                         }.listStyle(.inset)
@@ -83,14 +88,10 @@ struct ChangesView: View {
             Button("Refresh Changes") { Task { await store.resolve(recovery, with: .refresh) } }
             Button("Cancel", role: .cancel) { }
         } message: { recovery in Text(recovery.message) }
-        .confirmationDialog("Publish “\(store.snapshot?.branch ?? "this branch")”?", isPresented: Binding(get: { store.pendingPublish != nil }, set: { if !$0 { store.pendingPublish = nil } }), titleVisibility: .visible, presenting: store.pendingPublish) { _ in
-            Button("Publish & Push") { Task { await store.publishBranch() } }
-            Button("Cancel", role: .cancel) { }
-        } message: { remote in Text("This branch isn’t on a remote yet. Silver can push it to \(remote) and track it from now on.") }
     }
 
     private var canCommit: Bool {
-        !store.checkedFiles.isEmpty && !store.summary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !store.isBusy && !store.isGenerating && !store.files.contains(where: \.isConflicted)
+        !store.checkedFiles.isEmpty && !store.summary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !store.isBusy && !store.isGenerating && !store.files.contains(where: \.isConflicted) && store.operation == nil
     }
 
     private func commit(push: Bool) {
@@ -127,7 +128,7 @@ struct ChangesView: View {
 
     private var repositoryActions: some View {
         HStack(spacing: 9) {
-            Button { Task { await store.perform("Fetching…") { try await store.git.fetch(); try await store.reload() } } } label: {
+            Button { Task { await store.fetch() } } label: {
                 Image(systemName: "arrow.triangle.2.circlepath").symbolEffect(.rotate, isActive: animating("Fetching…"))
             }.help("Fetch")
             Button { Task { await store.pull() } } label: {
@@ -138,8 +139,19 @@ struct ChangesView: View {
             }.help("Push")
             Button { Task { await store.refresh() } } label: {
                 Image(systemName: "arrow.clockwise").symbolEffect(.rotate, isActive: animating("Refreshing…"))
-            }.help("Refresh").keyboardShortcut("r")
+            }.help("Refresh (⌥⌘R)")
         }.buttonStyle(.borderless).controlSize(.small).disabled(store.isBusy || store.isGenerating)
+    }
+
+    /// Actions on every changed file, shared by the ellipsis menu and the All Changes header's context menu.
+    @ViewBuilder private var bulkActions: some View {
+        Button("Check All") { store.selection.setAll(true) }.disabled(store.checkedFiles.count == store.files.count)
+        Button("Uncheck All") { store.selection.setAll(false) }.disabled(store.checkedFiles.isEmpty)
+        Divider()
+        Button("Stage All", action: { Task { await store.stageAll() } }).disabled(store.unstaged.isEmpty)
+        Button("Unstage All", action: { Task { await store.unstageAll() } }).disabled(store.staged.isEmpty)
+        Divider()
+        Button("Discard All Changes…", role: .destructive) { store.pendingDiscard = DiscardRequest(files: store.files, includingStaged: true) }.disabled(store.files.isEmpty)
     }
 
     private func animating(_ activity: String) -> Bool { preferences.animationsEnabled && store.isBusy && store.activity == activity }
@@ -164,7 +176,14 @@ struct ChangesView: View {
         .tag(file.id)
         .contentShape(Rectangle())
         .contextMenu {
-            Button(file.isStaged ? "Unstage" : "Stage") { Task { if file.isStaged { await store.unstage(file) } else { await store.stage(file) } } }
+            if file.isConflicted {
+                Button(store.operation == .rebase ? "Keep Your Commit’s Version" : "Keep \(store.currentBranch?.name ?? "Current Branch")’s Version") { Task { await store.resolveConflict(file, keepingCurrent: true) } }
+                Button(store.operation == .rebase ? "Use the Base Branch’s Version" : "Use the Incoming Version") { Task { await store.resolveConflict(file, keepingCurrent: false) } }
+                Button("Mark as Resolved") { Task { await store.markResolved(file) } }
+                Divider()
+            } else {
+                Button(file.isStaged ? "Unstage" : "Stage") { Task { if file.isStaged { await store.unstage(file) } else { await store.stage(file) } } }
+            }
             Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([store.git.url.appendingPathComponent(file.path)]) }
             Divider()
             Button("Discard Changes…", role: .destructive) {

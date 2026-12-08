@@ -58,6 +58,18 @@ final class LibraryStore {
 
     func remove(_ project: Project) { projects.removeAll { $0.id == project.id }; save() }
 
+    /// The project Repository › Remove… is asking about.
+    var pendingRemoval: Project?
+
+    /// Removes a project from Silver, closing it if it's open. The folder can go to the Trash too.
+    func remove(_ project: Project, movingToTrash: Bool) {
+        if activeProject?.id == project.id { closeProject() }
+        remove(project)
+        guard movingToTrash else { return }
+        do { try FileManager.default.trashItem(at: project.url, resultingItemURL: nil) }
+        catch { self.error = error.localizedDescription }
+    }
+
     func saveGroup(_ value: ProjectGroup) {
         var group = value
         group.name = group.name.trimmingCharacters(in: .whitespacesAndNewlines)

@@ -40,6 +40,20 @@ final class RepositoryStore {
     var pendingRecovery: CommitRecovery?
     /// The branch has no upstream and the user is asked whether to publish it to this remote.
     var pendingPublish: String?
+    /// Open the pull request page once the pending publish finishes.
+    var createPullRequestAfterPublish = false
+    var pullRequestBase: String?
+    /// Title for `notice` when it isn't about changes that need attention.
+    var noticeTitle: String?
+    /// The sheet a menu command opened.
+    var sheet: RepositorySheet?
+    var pendingBranchDeletion: String?
+    var pendingForcePush = false
+    var pendingAbort: GitOperation?
+    var pendingStashDiscard: GitStashEntry?
+    /// History shows these commits instead of the branch's own while comparing to another branch.
+    var comparison: GitComparison?
+    var comparisonShowsAhead = false
 
     init(url: URL) {
         git = GitRepository(url: url)
@@ -55,13 +69,18 @@ final class RepositoryStore {
     var unstaged: [GitFile] { files.filter(\.hasUnstagedChanges) }
     var selectedFile: GitFile? { files.first { $0.id == selectedFileID } }
     var checkedFiles: [GitFile] { files.filter { selection.checked.contains($0.path) } }
-    var selectedCommit: GitCommit? { snapshot?.commits.first { $0.id == selectedCommitID } }
+    var selectedCommit: GitCommit? {
+        ((snapshot?.commits ?? []) + (comparison?.ahead ?? []) + (comparison?.behind ?? [])).first { $0.id == selectedCommitID }
+    }
     var commits: [GitCommit] {
-        (snapshot?.commits ?? []).filter { search.isEmpty || "\($0.subject) \($0.author) \($0.id) \($0.body)".localizedCaseInsensitiveContains(search) }
+        let source = comparison.map { comparisonShowsAhead ? $0.ahead : $0.behind } ?? snapshot?.commits ?? []
+        return source.filter { search.isEmpty || "\($0.subject) \($0.author) \($0.id) \($0.body)".localizedCaseInsensitiveContains(search) }
     }
 
     func reload() async throws {
+        let previousBranch = snapshot?.branch
         snapshot = try await git.load()
+        if previousBranch != nil, previousBranch != snapshot?.branch { comparison = nil }
         revision += 1
         selection.reconcile(paths: files.map(\.path))
         hasLoaded = true
@@ -178,21 +197,24 @@ final class RepositoryStore {
     }
 
     func publishBranch() async {
+        let openPullRequest = createPullRequestAfterPublish
+        createPullRequestAfterPublish = false
         await perform("Pushing…") {
             do { try await self.transfer(publishing: true) }
             catch { try? await self.reload(); throw error }
             try await self.reload()
+            if openPullRequest { self.createPullRequest(base: self.pullRequestBase) }
         }
     }
 
     /// Pushes, publishing a branch that has no upstream yet. Returns false when it asks the user first.
-    private func pushBranch(publish: Bool) async throws -> Bool {
+    func pushBranch(publish: Bool) async throws -> Bool {
         guard await git.upstream() == nil else { try await transfer(publishing: false); return true }
         if publish { try await transfer(publishing: true); return true }
         pendingPublish = try await git.publishRemote()
         return false
     }
-    private func transfer(publishing: Bool) async throws {
+    func transfer(publishing: Bool) async throws {
         pushProgress = GitTransferProgress()
         defer { pushProgress = nil }
         let progress: @Sendable (GitTransferProgress) async -> Void = { sample in

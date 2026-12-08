@@ -30,6 +30,32 @@ struct FullScreenOnOpen: NSViewRepresentable {
     }
 }
 
+/// Takes the window out of full screen when it goes from showing a project to showing the
+/// project library, so a window that launches or restores into the library is left alone.
+struct ExitFullScreenOnLibrary: NSViewRepresentable {
+    let showingLibrary: Bool
+    let enabled: Bool
+    func makeNSView(context: Context) -> TriggerView { TriggerView(showingLibrary: showingLibrary) }
+    func updateNSView(_ view: TriggerView, context: Context) {
+        defer { view.showingLibrary = showingLibrary }
+        guard enabled, showingLibrary, !view.showingLibrary else { return }
+        DispatchQueue.main.async { [weak window = view.window] in
+            guard let window, window.styleMask.contains(.fullScreen) else { return }
+            window.toggleFullScreen(nil)
+        }
+    }
+
+    final class TriggerView: NSView {
+        var showingLibrary: Bool
+        init(showingLibrary: Bool) {
+            self.showingLibrary = showingLibrary
+            super.init(frame: .zero)
+        }
+        required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+}
+
 /// A short Core Animation particle burst, fired each time `trigger` changes.
 struct ParticleBurst: NSViewRepresentable {
     let trigger: Int

@@ -68,13 +68,11 @@ struct RepositoryView: View {
         .onChange(of: scenePhase) { _, phase in if phase == .active { Task { await store.refresh() } } }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in Task { await store.refresh() } }
         .sheet(isPresented: $store.showNewBranch) { NewBranchView(store: store) }
+        .modifier(RepositoryDialogs(store: store))
         .confirmationDialog("Bring your changes to \(store.pendingBranch?.name ?? "this branch")?", isPresented: Binding(get: { store.pendingBranch != nil }, set: { if !$0 { store.pendingBranch = nil } }), titleVisibility: .visible, presenting: store.pendingBranch) { branch in
             Button("Bring Changes") { Task { await store.bringChanges(to: branch) } }
             Button("Cancel", role: .cancel) { }
         } message: { _ in Text("Your uncommitted work can be brought to the other branch. If changes overlap, Silver keeps a backup while you resolve them.") }
-        .alert(store.notice == nil ? "Git Operation Failed" : "Changes Need Attention", isPresented: Binding(get: { store.error != nil || store.notice != nil }, set: { if !$0 { store.error = nil; store.notice = nil } })) {
-            Button("OK") { store.error = nil; store.notice = nil }
-        } message: { Text(store.error ?? store.notice ?? "") }
         .overlay(alignment: .topLeading) {
             // With the sidebar hidden, anchor the switcher just below the traffic lights.
             Color.clear.frame(width: 1, height: 1)
@@ -142,7 +140,7 @@ struct RepositoryView: View {
                     Spacer(minLength: 4)
                     Image(systemName: "chevron.up.chevron.down").font(.caption2).foregroundStyle(.tertiary)
                 }.padding(14).contentShape(Rectangle())
-            }.buttonStyle(.plain).padding(.top, preferences.windowFullScreen ? 0 : 52).help("Switch Project (⌘P)")
+            }.buttonStyle(.plain).padding(.top, preferences.windowFullScreen ? 0 : 52).help("Switch Project (⌘T)")
                 .disabled(store.isBusy || store.isGenerating)
                 .popover(isPresented: Binding(get: { store.showProjectSwitcher && store.sidebarVisible }, set: { store.showProjectSwitcher = $0 }), arrowEdge: .trailing) { ProjectSwitcherView() }
                 .contextMenu { Button("Customise Project…") { library.editingProject = library.activeProject } }

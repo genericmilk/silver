@@ -33,7 +33,14 @@ public struct GitRepository: Sendable {
         let history = hasHead ? try await run(["log", "-n", "500", "-z", "--format=%H%x00%P%x00%an%x00%ae%x00%at%x00%s%x00%b%x00%D"]) : ""
         let tracking = (try? await run(["rev-list", "--left-right", "--count", "HEAD...@{upstream}"])) ?? "0\t0"
         let counts = tracking.split(whereSeparator: { $0.isWhitespace }).compactMap { Int($0) }
-        return RepositorySnapshot(root: root, branch: branch, commits: GitParser.history(history), branches: GitParser.branches(branches), files: GitParser.status(status), ahead: counts.first ?? 0, behind: counts.last ?? 0)
+        let files = GitParser.status(status)
+        let branchList = GitParser.branches(branches)
+        let remote = primaryRemote(((try? await run(["remote"])) ?? "").split(separator: "\n").map(String.init))
+        return RepositorySnapshot(root: root, branch: branch, commits: GitParser.history(history), branches: branchList, files: files, ahead: counts.first ?? 0, behind: counts.last ?? 0,
+                                  operation: await operation(hasConflicts: files.contains(where: \.isConflicted)),
+                                  stash: await silverStash(on: branch),
+                                  defaultBranch: await defaultBranch(remote: remote, branches: branchList),
+                                  hosted: await hostedRepository(remote: remote))
     }
 
     public func stage(_ file: GitFile) async throws {
@@ -195,7 +202,7 @@ public struct GitRepository: Sendable {
         return nil
     }
 
-    private func dropStash(_ hash: String) async throws {
+    func dropStash(_ hash: String) async throws {
         let list = try await run(["stash", "list", "--format=%H%x09%gd"])
         if let entry = list.split(separator: "\n").first(where: { $0.hasPrefix(hash + "\t") }), let ref = entry.split(separator: "\t").last {
             _ = try await run(["stash", "drop", String(ref)])

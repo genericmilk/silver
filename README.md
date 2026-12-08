@@ -31,7 +31,7 @@ Native SwiftUI. On-device Apple Intelligence. Nothing to configure.
 
 ## A home for your repositories
 
-Silver opens to a project library, not an empty window. Pin the repositories you live in, and give each one a colour and an SF Symbol or your own image so you can spot it at a glance. Search with a few keystrokes and press Return. Press **⌘P** anywhere to jump to another project.
+Silver opens to a project library, not an empty window. Pin the repositories you live in, and give each one a colour and an SF Symbol or your own image so you can spot it at a glance. Search with a few keystrokes and press Return. Press **⌘T** anywhere to jump to another project.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/picker-dark.png">

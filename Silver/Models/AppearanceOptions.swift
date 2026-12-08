@@ -26,6 +26,8 @@ struct AppearanceOptions: Codable, Equatable {
     var animateIcons = true
     var interfaceAnimations = true
     var fullScreenOnOpen = false
+    /// Leaving a project for the project library takes the window out of full screen.
+    var exitFullScreenOnLibrary = false
     /// What the commit button does: "commit" or "commitAndPush".
     var commitAction = "commit"
     /// Shows the other commit action in a menu beside the commit button.
