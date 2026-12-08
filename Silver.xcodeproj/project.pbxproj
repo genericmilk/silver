@@ -15,6 +15,7 @@
 		37A3117E8D7DF4F20434760C /* AnimatedProjectIcon.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4700A6B0CB3DFF0AFF388B8A /* AnimatedProjectIcon.swift */; };
 		394A186D5053357E477E8240 /* AppearanceOptions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04B053C07D3FF32D6AC65579 /* AppearanceOptions.swift */; };
 		41E909E9E4B80EB983042BB8 /* RepositoryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = ADD5226FE9DE41D7BD2B9F89 /* RepositoryStore.swift */; };
+		438A8213E0CD7616C1A379F4 /* EditorPalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39E7520D55C6951E8D14934F /* EditorPalette.swift */; };
 		4D232074681C1229FAE34B83 /* RepositoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8EE89C219C6CC29004BE66AA /* RepositoryView.swift */; };
 		51F0D9449733F1A56D8B4348 /* WindowHeaderInsets.swift in Sources */ = {isa = PBXBuildFile; fileRef = D95D8F5A8C6E892BE3118DDA /* WindowHeaderInsets.swift */; };
 		568EC2CDE1C00F57E32D7B8C /* WindowContentLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 776D0E97DA5BB833BD3C072A /* WindowContentLayout.swift */; };
@@ -40,8 +41,10 @@
 		A623C40D88458EAB872DDF94 /* MediaImageDecoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 224B228A38768053849731EE /* MediaImageDecoder.swift */; };
 		A757CEB6892BC350D8813219 /* CommitPrompt.swift in Sources */ = {isa = PBXBuildFile; fileRef = EAB369663AC328F486EE8884 /* CommitPrompt.swift */; };
 		AB7833496C8B3D35C73ABC1B /* ProjectEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 153FA058F38E05950070ED12 /* ProjectEditor.swift */; };
+		B822E175140B34870E621B4A /* DiffSyntax.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3F404BB92A92BB740B3111AC /* DiffSyntax.swift */; };
 		C8899C654612441FBA3F2A27 /* ProjectSwitcherView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B621A3030FAA425528AAA7DB /* ProjectSwitcherView.swift */; };
 		D6E9C9BCC3B81A21342BFB88 /* CloneView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 322353F129C5FBE0C98DB196 /* CloneView.swift */; };
+		D9695B73439F163DC50D2483 /* EditorColors.swift in Sources */ = {isa = PBXBuildFile; fileRef = 122E1769CA3AC0EDD109EFE1 /* EditorColors.swift */; };
 		E278C1C8A706D5F8441F488B /* CommitWriter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 302DA4CB0B9375F1193145A2 /* CommitWriter.swift */; };
 		E392385C1B21CA0BFF41D1D6 /* ChangesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC4C6B8BBB9BAD2E90F3CE4B /* ChangesView.swift */; };
 		E4A0D76C5BC21E21ADAD1F44 /* BranchesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EDB165222245DC3839B9108D /* BranchesView.swift */; };
@@ -56,6 +59,7 @@
 		04B053C07D3FF32D6AC65579 /* AppearanceOptions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppearanceOptions.swift; sourceTree = "<group>"; };
 		09CDBC7FF7E2FE25B7DD2E95 /* GitRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitRunner.swift; sourceTree = "<group>"; };
 		1196D7711ADB8A1A5F0B09C7 /* SilverApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SilverApp.swift; sourceTree = "<group>"; };
+		122E1769CA3AC0EDD109EFE1 /* EditorColors.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorColors.swift; sourceTree = "<group>"; };
 		153FA058F38E05950070ED12 /* ProjectEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectEditor.swift; sourceTree = "<group>"; };
 		172355E72F85D2817F9353EF /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		1DD3814CD337DDEAA841253F /* GitRepository.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitRepository.swift; sourceTree = "<group>"; };
@@ -65,6 +69,8 @@
 		2FE9DFE5F64507108E8F102D /* EditorSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorSettings.swift; sourceTree = "<group>"; };
 		302DA4CB0B9375F1193145A2 /* CommitWriter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommitWriter.swift; sourceTree = "<group>"; };
 		322353F129C5FBE0C98DB196 /* CloneView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloneView.swift; sourceTree = "<group>"; };
+		39E7520D55C6951E8D14934F /* EditorPalette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorPalette.swift; sourceTree = "<group>"; };
+		3F404BB92A92BB740B3111AC /* DiffSyntax.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiffSyntax.swift; sourceTree = "<group>"; };
 		3F8B265FF6000220BEC10F63 /* ProjectIconStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectIconStorage.swift; sourceTree = "<group>"; };
 		406381E0F1CA4F90665F256F /* WorkflowSheets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkflowSheets.swift; sourceTree = "<group>"; };
 		4284B2E8C96EEBB1F3366225 /* Preferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Preferences.swift; sourceTree = "<group>"; };
@@ -104,6 +110,8 @@
 				EAB369663AC328F486EE8884 /* CommitPrompt.swift */,
 				58BEB0CD8A00667B288500A0 /* DiffDocument.swift */,
 				29D93BC8B35C4022C2BF76BD /* DiffLayout.swift */,
+				3F404BB92A92BB740B3111AC /* DiffSyntax.swift */,
+				39E7520D55C6951E8D14934F /* EditorPalette.swift */,
 				470BA978519007862D89E7FD /* GitLargeFileRecovery.swift */,
 				6F7B3770B09A494830A0BBC6 /* GitModels.swift */,
 				1DD3814CD337DDEAA841253F /* GitRepository.swift */,
@@ -195,6 +203,7 @@
 			isa = PBXGroup;
 			children = (
 				04B053C07D3FF32D6AC65579 /* AppearanceOptions.swift */,
+				122E1769CA3AC0EDD109EFE1 /* EditorColors.swift */,
 				76CB8536899F382847AD06E0 /* LibraryStore.swift */,
 				4284B2E8C96EEBB1F3366225 /* Preferences.swift */,
 				ADD5226FE9DE41D7BD2B9F89 /* RepositoryStore.swift */,
@@ -309,7 +318,10 @@
 				E278C1C8A706D5F8441F488B /* CommitWriter.swift in Sources */,
 				8B3C0C0706769D52829204B0 /* DiffDocument.swift in Sources */,
 				63678D241B09873425ACBC02 /* DiffLayout.swift in Sources */,
+				B822E175140B34870E621B4A /* DiffSyntax.swift in Sources */,
 				07A52C143A80EE73CB4A02E7 /* DiffView.swift in Sources */,
+				D9695B73439F163DC50D2483 /* EditorColors.swift in Sources */,
+				438A8213E0CD7616C1A379F4 /* EditorPalette.swift in Sources */,
 				9EF8CC9C79901A64647C1FD0 /* EditorSettings.swift in Sources */,
 				2C4BB3C6AADCD56494EED8EC /* ExternalApps.swift in Sources */,
 				9F507AE0C5447817C0132E52 /* GitLargeFileRecovery.swift in Sources */,

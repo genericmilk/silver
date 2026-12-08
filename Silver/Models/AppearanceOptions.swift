@@ -10,6 +10,9 @@ struct AppearanceOptions: Codable, Equatable {
     var wrapLines = false
     var diffBackgrounds = true
     var diffPalette = "classic"
+    var editorPalette = EditorPalette()
+    var syntaxHighlighting = true
+    var syntaxOnChangedLines = true
     var contextLines = 3
     var expandContext = false
     var showSidebarBranches = true
@@ -54,11 +57,5 @@ struct AppearanceOptions: Codable, Equatable {
     var rowHeight: CGFloat { density == "compact" ? 22 : density == "relaxed" ? 36 : 28 }
     var codeNSFont: NSFont {
         codeFont == "SF Mono" ? .monospacedSystemFont(ofSize: codeSize, weight: .regular) : NSFont(name: codeFont, size: codeSize) ?? .monospacedSystemFont(ofSize: codeSize, weight: .regular)
-    }
-    var additionColor: NSColor {
-        switch diffPalette { case "accessible": .systemTeal; case "subtle": .labelColor; default: .systemGreen }
-    }
-    var deletionColor: NSColor {
-        switch diffPalette { case "accessible": .systemPink; case "subtle": .secondaryLabelColor; default: .systemRed }
     }
 }

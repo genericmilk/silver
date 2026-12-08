@@ -17,12 +17,13 @@ private final class DiffBoundsObservers: @unchecked Sendable {
 private final class DiffContainerView: NSView {
     let left = DiffScrollView()
     let right = DiffScrollView()
-    private let divider = NSBox()
+    private let divider = NSView()
+    var dividerColor: NSColor = .separatorColor { didSet { divider.layer?.backgroundColor = dividerColor.cgColor } }
     var split = false { didSet { needsLayout = true } }
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
-        divider.boxType = .separator
+        divider.wantsLayer = true
         addSubview(left); addSubview(right); addSubview(divider)
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -40,6 +41,20 @@ private final class DiffContainerView: NSView {
 private final class DiffScrollView: NSScrollView {
     var onResize: (() -> Void)?
     override func tile() { super.tile(); onResize?() }
+}
+
+private final class DiffTableRowView: NSTableRowView {
+    var baseColor: NSColor = .textBackgroundColor
+    var changeColor: NSColor?
+
+    override func drawBackground(in dirtyRect: NSRect) {
+        baseColor.setFill()
+        dirtyRect.fill()
+        if let changeColor {
+            changeColor.setFill()
+            dirtyRect.fill()
+        }
+    }
 }
 
 private struct DiffTableView: NSViewRepresentable {
@@ -89,6 +104,7 @@ private struct DiffTableView: NSViewRepresentable {
         let newSource = c.source != text
         let changed = newSource || c.options != preferences.layout || c.split != split || c.numbers != preferences.lineNumbers || c.expandAll != expandContext || c.scheme != scheme
         guard changed else { return }
+        let newLayout = newSource || c.split != split || !c.hasShownContent
         let restructure = c.split != split || c.numbers != preferences.lineNumbers || c.leftTable?.tableColumns.isEmpty == true
         if newSource || c.split != split { c.expanded.removeAll() }
         c.source = text
@@ -98,8 +114,23 @@ private struct DiffTableView: NSViewRepresentable {
         c.numbers = preferences.lineNumbers
         c.expandAll = expandContext
         c.scheme = scheme
-        c.layout = DiffLayout(text: text.isEmpty ? "No textual changes to display." : text, sideBySide: split)
-        if restructure { c.configureColumns() }
+        c.colors = Dictionary(uniqueKeysWithValues: EditorColorRole.allCases.map { ($0, c.options.editorColor($0, dark: scheme == .dark)) })
+        container.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+        container.dividerColor = c.color(.separator)
+        for scroll in [container.left, container.right] {
+            scroll.backgroundColor = c.color(.background)
+            (scroll.documentView as? NSTableView)?.backgroundColor = c.color(.background)
+            (scroll.documentView as? NSTableView)?.gridColor = c.color(.separator)
+        }
+        if newLayout {
+            c.layout = DiffLayout(text: text.isEmpty ? "No textual changes to display." : text, sideBySide: split)
+            c.syntax = DiffSyntax(layout: c.layout, sideBySide: split)
+        }
+        if restructure {
+            // Adding columns can synchronously request cells from the previous layout.
+            c.visible.removeAll()
+            c.configureColumns()
+        }
         c.rebuild()
         if newSource {
             for scroll in [container.left, container.right] {
@@ -140,7 +171,9 @@ private struct DiffTableView: NSViewRepresentable {
         var numbers = true
         var expandAll = false
         var scheme: ColorScheme?
+        var colors: [EditorColorRole: NSColor] = [:]
         var layout = DiffLayout(text: "", sideBySide: false)
+        var syntax = DiffSyntax(layout: DiffLayout(text: "", sideBySide: false), sideBySide: false)
         var expanded: Set<Int> = []
         var visible: [VisibleRow] = []
         private var viewportWidths: [ObjectIdentifier: CGFloat] = [:]
@@ -255,6 +288,23 @@ private struct DiffTableView: NSViewRepresentable {
         }
         func numberOfRows(in tableView: NSTableView) -> Int { visible.count }
         func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool { false }
+        func color(_ role: EditorColorRole) -> NSColor { colors[role] ?? options.editorColor(role, dark: scheme == .dark) }
+        private func changeColor(for line: DiffLine?) -> NSColor? {
+            guard options.diffBackgrounds else { return nil }
+            switch line?.kind {
+            case .addition: return color(.additionBackground)
+            case .deletion: return color(.deletionBackground)
+            default: return nil
+            }
+        }
+        func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
+            let view = DiffTableRowView()
+            view.baseColor = color(.background)
+            if visible.indices.contains(row), let item = visible[row].row {
+                view.changeColor = changeColor(for: split && tableView === rightTable ? item.right : item.left)
+            }
+            return view
+        }
         private func line(for row: DiffRow?, column: String) -> DiffLine? {
             guard let row else { return nil }
             return column == "newText" || (split && column == "newNumber") ? row.right : row.left
@@ -280,18 +330,19 @@ private struct DiffTableView: NSViewRepresentable {
             let cell = NSTableCellView()
             cell.wantsLayer = true
             if item.row?.left?.kind == .hunk {
-                let divider = NSBox()
-                divider.boxType = .separator
+                let divider = NSView()
+                divider.wantsLayer = true
+                divider.layer?.backgroundColor = color(.separator).cgColor
                 divider.translatesAutoresizingMaskIntoConstraints = false
                 cell.addSubview(divider)
-                NSLayoutConstraint.activate([divider.leadingAnchor.constraint(equalTo: cell.leadingAnchor), divider.trailingAnchor.constraint(equalTo: cell.trailingAnchor), divider.centerYAnchor.constraint(equalTo: cell.centerYAnchor)])
+                NSLayoutConstraint.activate([divider.leadingAnchor.constraint(equalTo: cell.leadingAnchor), divider.trailingAnchor.constraint(equalTo: cell.trailingAnchor), divider.centerYAnchor.constraint(equalTo: cell.centerYAnchor), divider.heightAnchor.constraint(equalToConstant: 1)])
                 return cell
             }
             if let fold = item.fold, !id.hasSuffix("Number") {
                 let button = NSButton(title: "⋯  " + item.title, target: self, action: #selector(toggleFold(_:)))
                 button.tag = fold
                 button.isBordered = false
-                button.contentTintColor = .linkColor
+                button.contentTintColor = color(.fold)
                 button.alignment = .left
                 button.font = options.codeNSFont
                 button.translatesAutoresizingMaskIntoConstraints = false
@@ -309,29 +360,45 @@ private struct DiffTableView: NSViewRepresentable {
             field.lineBreakMode = options.wrapLines && !numberColumn ? .byWordWrapping : .byClipping
             field.maximumNumberOfLines = options.wrapLines && !numberColumn ? 0 : 1
             field.alignment = numberColumn ? .right : .left
-            field.textColor = numberColumn ? .tertiaryLabelColor : .labelColor
+            field.textColor = color(numberColumn ? .lineNumbers : .text)
             if numberColumn {
                 let value = id == "oldNumber" ? line?.oldNumber : line?.newNumber
                 field.stringValue = value.map(String.init) ?? ""
-                cell.layer?.backgroundColor = NSColor.controlBackgroundColor.cgColor
+                if line?.kind == .addition { field.textColor = color(.addition) }
+                if line?.kind == .deletion { field.textColor = color(.deletion) }
+                if changeColor(for: line) == nil { cell.layer?.backgroundColor = color(.gutterBackground).cgColor }
             } else if let line {
                 field.stringValue = split ? line.content : line.text
                 switch line.kind {
                 case .addition:
-                    field.textColor = options.additionColor
-                    if options.diffBackgrounds { cell.layer?.backgroundColor = options.additionColor.withAlphaComponent(0.08).cgColor }
+                    field.textColor = color(.additionText)
                 case .deletion:
-                    field.textColor = options.deletionColor
-                    if options.diffBackgrounds { cell.layer?.backgroundColor = options.deletionColor.withAlphaComponent(0.08).cgColor }
-                case .hunk: field.textColor = .systemBlue
-                case .metadata, .note: field.textColor = .secondaryLabelColor
+                    field.textColor = color(.deletionText)
+                case .hunk: field.textColor = color(.fold)
+                case .metadata, .note: field.textColor = color(.secondaryText)
                 case .file:
                     field.font = .systemFont(ofSize: options.codeSize, weight: .semibold)
-                    cell.layer?.backgroundColor = NSColor.controlBackgroundColor.cgColor
+                    cell.layer?.backgroundColor = color(.fileBackground).cgColor
                 default: break
                 }
             } else { field.stringValue = item.title }
             let attributed = NSMutableAttributedString(string: field.stringValue, attributes: [.font: field.font ?? options.codeNSFont, .foregroundColor: field.textColor ?? NSColor.labelColor, .paragraphStyle: paragraph()])
+            if !numberColumn, !split, let line, attributed.length > 0 {
+                if line.kind == .addition || line.kind == .deletion {
+                    attributed.addAttribute(.foregroundColor, value: color(line.kind == .addition ? .addition : .deletion), range: NSRange(location: 0, length: 1))
+                }
+            }
+            if !numberColumn, let row = item.row, let line,
+               options.syntaxHighlighting,
+               line.kind == .context || (options.syntaxOnChangedLines && (line.kind == .addition || line.kind == .deletion)) {
+                let tokens = (id == "newText" ? syntax.right : syntax.left)[row.id]
+                // Syntax uses source offsets; inline diffs have one leading change marker.
+                let offset = split ? 0 : 1
+                for token in tokens ?? [] {
+                    let range = NSRange(location: token.range.location + offset, length: token.range.length)
+                    attributed.addAttribute(.foregroundColor, value: color(EditorColorRole(syntax: token.kind)), range: range)
+                }
+            }
             field.attributedStringValue = attributed
             field.translatesAutoresizingMaskIntoConstraints = false
             cell.addSubview(field)

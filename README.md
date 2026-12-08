@@ -84,7 +84,7 @@ Create, switch, fetch, pull and push. Pull automatically merges diverged history
 <td valign="top">
 
 ### ◐ Diffs
-Inline or side-by-side, with aligned replacement rows, optional wrapping and context you expand inline. You never see raw hunk markers or hashes.
+Inline or side-by-side, with aligned replacement rows, optional wrapping and context you expand inline. Syntax highlighting covers Swift, JavaScript, TypeScript, Python, PHP, Ruby, C-family languages, HTML/XML, CSS, SQL and common configuration formats. You never see raw hunk markers or hashes.
 
 </td>
 <td valign="top">
@@ -98,7 +98,7 @@ Discard one file or everything. The confirmation tells you exactly what will be 
 <td valign="top">
 
 ### Aa Make it yours
-Light or dark, nine accent colours, interface and code fonts, density, diff palettes, line spacing. Every option sits in a standard Settings window, and Silver remembers how wide you like the sidebar and each pane.
+Light or dark, nine accent colours, interface and code fonts, density and line spacing. In Settings → Editor, customise separate light and dark palettes for code, syntax, gutters and added/removed lines, including background strength, with live previews and resettable presets. Silver remembers how wide you like the sidebar and each pane.
 
 </td>
 <td valign="top">
