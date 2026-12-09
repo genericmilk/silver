@@ -11,7 +11,6 @@ struct ChangesView: View {
                 HStack {
                     Text("Changes").font(.headline)
                     Spacer(minLength: 4)
-                    if store.isBusy { ProgressView().controlSize(.small).help(store.activity) }
                     repositoryActions
                     Menu {
                         Button("Show in Finder") { NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: store.git.url.path) }
@@ -169,7 +168,7 @@ struct ChangesView: View {
                 if preferences.layout.showFilePaths, !parent.isEmpty { Text(parent).font(.caption2).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle) }
             }
             Spacer(minLength: 2)
-            if preferences.layout.showFileStatus || file.isConflicted { Text(file.status).font(.caption2).foregroundStyle(file.isConflicted ? .orange : .secondary) }
+            if preferences.layout.showFileStatus || file.isConflicted { FileStatusBadge(file: file) }
         }
         .padding(.vertical, preferences.layout.rowPadding)
         .padding(.horizontal, 4)
@@ -262,7 +261,7 @@ struct WorkingDiffView: View {
                 HStack {
                     Label(file.path, systemImage: fileMediaSymbol(file.path)).lineLimit(1).truncationMode(.middle)
                     Spacer()
-                    Text(file.status).foregroundStyle(.secondary)
+                    FileStatusBadge(file: file)
                     Menu {
                         Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([store.git.url.appendingPathComponent(file.path)]) }
                         Button("Discard Changes…", role: .destructive) {
@@ -319,5 +318,29 @@ struct DelayedSpinner: View {
                 try? await Task.sleep(for: .milliseconds(250))
                 withAnimation(.easeIn(duration: 0.15)) { visible = true }
             }
+    }
+}
+
+/// A small coloured box holding the file's status letter, e.g. a green A for added or a red D for deleted.
+struct FileStatusBadge: View {
+    let file: GitFile
+    private var color: Color {
+        switch file.statusCode {
+        case "A", "N": .green
+        case "D": .red
+        case "R": .blue
+        case "!": .purple
+        default: .orange
+        }
+    }
+    var body: some View {
+        Text(file.statusCode)
+            .font(.system(size: 10, weight: .bold, design: .monospaced))
+            .foregroundStyle(color)
+            .frame(width: 16, height: 16)
+            .background(color.opacity(0.14), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(color.opacity(0.55), lineWidth: 1))
+            .help(file.status)
+            .accessibilityLabel(file.status)
     }
 }

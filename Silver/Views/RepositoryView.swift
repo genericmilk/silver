@@ -6,6 +6,8 @@ struct RepositoryView: View {
     @Environment(Preferences.self) private var preferences
     @Environment(\.scenePhase) private var scenePhase
     @State private var store: RepositoryStore
+    /// Raised once an operation has run long enough to be worth a progress bar.
+    @State private var showActivity = false
     @AppStorage("sidebarWidth") private var savedSidebarWidth = 220.0
     private let sidebarWidthRange: ClosedRange<Double> = 180...420
 
@@ -40,7 +42,18 @@ struct RepositoryView: View {
                 if let progress = store.pushProgress {
                     Divider()
                     PushProgressView(progress: progress)
+                } else if showActivity && store.isBusy {
+                    Divider()
+                    ActivityProgressView(activity: store.activity, detail: store.activityDetail)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
+            }
+            .animation(preferences.motion(.smooth(duration: 0.2)), value: showActivity)
+            .task(id: store.isBusy) {
+                // Quick operations finish before the bar would appear, so it doesn't flicker.
+                guard store.isBusy else { showActivity = false; return }
+                try? await Task.sleep(for: .milliseconds(400))
+                if !Task.isCancelled { showActivity = store.isBusy }
             }
             .frame(minWidth: 650, maxWidth: .infinity, maxHeight: .infinity)
             .ignoresSafeArea(.container, edges: .top)
@@ -229,6 +242,27 @@ struct NewBranchView: View {
                 }.keyboardShortcut(.defaultAction).disabled(name.isEmpty)
             }
         }.padding(24).frame(width: 420).disabled(busy).interactiveDismissDisabled(busy)
+    }
+}
+
+/// An indeterminate bar for operations that can't report a fraction, naming the step that is running.
+struct ActivityProgressView: View {
+    let activity: String
+    let detail: String?
+    var body: some View {
+        VStack(spacing: 6) {
+            HStack(spacing: 8) {
+                if let detail {
+                    Text(activity.hasSuffix("…") ? String(activity.dropLast()) : activity)
+                    Text(detail).foregroundStyle(.secondary)
+                } else {
+                    Text(activity)
+                }
+                Spacer()
+            }.font(.caption).lineLimit(1)
+            ProgressView().progressViewStyle(.linear)
+                .accessibilityLabel(detail ?? activity)
+        }.padding(.horizontal, 16).padding(.vertical, 10)
     }
 }
 

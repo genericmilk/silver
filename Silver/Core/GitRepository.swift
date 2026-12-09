@@ -13,12 +13,15 @@ public struct GitRepository: Sendable {
         return URL(fileURLWithPath: path).standardizedFileURL
     }
 
-    public func load() async throws -> RepositorySnapshot {
+    /// Reads the whole repository state. `stage` hears a short description of each step as it
+    /// starts, so slow repositories can show what they are waiting on.
+    public func load(stage: (@Sendable (String) async -> Void)? = nil) async throws -> RepositorySnapshot {
+        await stage?("Finding repository…")
         let root = try await root()
         let branch: String
         do { branch = try await run(["symbolic-ref", "--quiet", "--short", "HEAD"]).trimmingCharacters(in: .whitespacesAndNewlines) }
         catch { branch = "Detached HEAD" }
-        return try await snapshot(root: root, branch: branch)
+        return try await snapshot(root: root, branch: branch, stage: stage)
     }
 
     /// How many files have uncommitted changes, without loading the rest of the snapshot.
@@ -26,15 +29,20 @@ public struct GitRepository: Sendable {
         GitParser.status(try await run(["status", "--porcelain=v1", "-z", "--untracked-files=all"])).count
     }
 
-    private func snapshot(root: URL, branch: String) async throws -> RepositorySnapshot {
+    private func snapshot(root: URL, branch: String, stage: (@Sendable (String) async -> Void)?) async throws -> RepositorySnapshot {
+        await stage?("Scanning working tree…")
         let status = try await run(["status", "--porcelain=v1", "-z", "--untracked-files=all"])
+        await stage?("Reading branches…")
         let branches = try await run(["for-each-ref", "--sort=-committerdate", "--format=%(refname:short)%09%(HEAD)%09%(refname)%09%(upstream:short)", "refs/heads", "refs/remotes"])
         let hasHead = (try? await run(["rev-parse", "--verify", "HEAD"])) != nil
+        await stage?("Reading history…")
         let history = hasHead ? try await run(["log", "-n", "500", "-z", "--format=%H%x00%P%x00%an%x00%ae%x00%at%x00%s%x00%b%x00%D"]) : ""
         let tracking = (try? await run(["rev-list", "--left-right", "--count", "HEAD...@{upstream}"])) ?? "0\t0"
         let counts = tracking.split(whereSeparator: { $0.isWhitespace }).compactMap { Int($0) }
+        await stage?("Listing changed files…")
         let files = GitParser.status(status)
         let branchList = GitParser.branches(branches)
+        await stage?("Checking stash and remote…")
         let remote = primaryRemote(((try? await run(["remote"])) ?? "").split(separator: "\n").map(String.init))
         return RepositorySnapshot(root: root, branch: branch, commits: GitParser.history(history), branches: branchList, files: files, ahead: counts.first ?? 0, behind: counts.last ?? 0,
                                   operation: await operation(hasConflicts: files.contains(where: \.isConflicted)),
@@ -44,14 +52,40 @@ public struct GitRepository: Sendable {
     }
 
     public func stage(_ file: GitFile) async throws {
-        var paths = [file.path]
-        if let original = file.originalPath, file.indexStatus != "R" { paths.append(original) }
-        // `git add` rejects a path that is neither on disk nor in the index, which is exactly
-        // the state of a deletion that is already staged. There is nothing left to stage there.
-        let indexed = try await pathsInIndex(paths)
-        let stageable = paths.filter { indexed.contains($0) || existsOnDisk($0) }
-        guard !stageable.isEmpty else { return }
-        _ = try await run(["--literal-pathspecs", "add", "--"] + stageable)
+        try await stage([file])
+    }
+
+    /// Stages many files with a single Git process. `update-index` reads exact paths from
+    /// stdin, so it neither spawns a process per file nor matches every path against every
+    /// pathspec the way `git add` does: tens of thousands of files take seconds, not minutes.
+    /// Like `git add` it runs clean filters (LFS included) and resolves conflicted entries; with
+    /// `--remove` it stages deletions and skips paths that are gone from both disk and index.
+    public func stage(_ files: [GitFile]) async throws {
+        var seen = Set<String>()
+        var paths: [String] = []
+        for file in files {
+            for path in [file.path] + (file.indexStatus != "R" ? file.originalPath.map { [$0] } ?? [] : []) where seen.insert(path).inserted {
+                paths.append(path)
+            }
+        }
+        // An untracked nested repository is listed as a directory, which `update-index` ignores;
+        // `git add` records those as gitlinks, as before.
+        let directories = paths.filter { $0.hasSuffix("/") }
+        let plain = paths.filter { !$0.hasSuffix("/") }
+        if !plain.isEmpty {
+            // Writing thousands of loose objects costs far more than hashing them. Past a few
+            // hundred files, a threshold of one byte streams every unfiltered blob into a single
+            // pack instead; filtered files (LFS, line endings) still take Git's normal path.
+            let bulk = plain.count >= 200 ? ["-c", "core.bigFileThreshold=1"] : []
+            _ = try await GitRunner.run(bulk + ["update-index", "--add", "--remove", "-z", "--stdin"], at: url, input: nulSeparated(plain))
+        }
+        if !directories.isEmpty {
+            _ = try await run(["--literal-pathspecs", "add", "--"] + directories)
+        }
+    }
+
+    private func nulSeparated(_ paths: [String]) -> Data {
+        Data(paths.joined(separator: "\0").utf8)
     }
 
     /// Selected files the change list shows as present that are no longer on disk, usually
@@ -76,10 +110,6 @@ public struct GitRepository: Sendable {
         _ = try await run(["--literal-pathspecs", "restore", "--source=HEAD", "--staged", "--worktree", "--"] + paths)
     }
 
-    private func pathsInIndex(_ paths: [String]) async throws -> Set<String> {
-        Set(try await run(["--literal-pathspecs", "ls-files", "-z", "--cached", "--"] + paths).split(separator: "\0").map(String.init))
-    }
-
     private func pathsInHead(_ paths: [String]) async throws -> Set<String> {
         guard (try? await run(["rev-parse", "--verify", "HEAD"])) != nil else { return [] }
         return Set(try await run(["--literal-pathspecs", "ls-tree", "-z", "--name-only", "HEAD", "--"] + paths).split(separator: "\0").map(String.init))
@@ -91,13 +121,16 @@ public struct GitRepository: Sendable {
     }
 
     public func unstage(_ file: GitFile) async throws {
-        var paths = [file.path]
-        if let original = file.originalPath { paths.append(original) }
-        if (try? await run(["rev-parse", "--verify", "HEAD"])) != nil {
-            _ = try await run(["--literal-pathspecs", "restore", "--staged", "--"] + paths)
-        } else {
-            _ = try await run(["--literal-pathspecs", "rm", "--cached", "--"] + paths)
-        }
+        try await unstage([file])
+    }
+
+    /// Unstages many files with one Git process, passing the paths on stdin so large selections
+    /// never run into the argument length limit.
+    public func unstage(_ files: [GitFile]) async throws {
+        let paths = Array(Set(files.flatMap { [$0.path] + ($0.originalPath.map { [$0] } ?? []) })).sorted()
+        guard !paths.isEmpty else { return }
+        let command = (try? await run(["rev-parse", "--verify", "HEAD"])) != nil ? ["restore", "--staged"] : ["rm", "--cached", "--quiet"]
+        _ = try await GitRunner.run(["--literal-pathspecs"] + command + ["--pathspec-from-file=-", "--pathspec-file-nul"], at: url, input: nulSeparated(paths))
     }
 
     public func commit(summary: String, body: String) async throws {
@@ -112,9 +145,25 @@ public struct GitRepository: Sendable {
         guard !title.isEmpty else { throw GitFailure("Write a commit summary first.") }
         guard !files.isEmpty else { throw GitFailure("Choose at least one file to commit.") }
         let paths = Array(Set(files.flatMap { [$0.path] + ($0.originalPath.map { [$0] } ?? []) })).sorted()
-        for file in files { try await stage(file) }
+        try await stage(files)
         let description = body.trimmingCharacters(in: .whitespacesAndNewlines)
-        _ = try await run(["--literal-pathspecs", "commit", "--only", "-m", description.isEmpty ? title : title + "\n\n" + description, "--"] + paths)
+        let message = description.isEmpty ? title : title + "\n\n" + description
+        // When the index holds nothing beyond the selection, a plain commit records exactly what
+        // `--only` would, without matching every index entry against every selected path, which is
+        // slow for very large selections. A selected path that is gone from disk without a staged
+        // deletion vanished after loading; `--only` reports it so the user can choose what to do.
+        let selected = Set(paths.map(Self.trimmingSlash))
+        let staged = Set(try await run(["diff", "--cached", "--name-only", "--no-renames", "-z"]).split(separator: "\0").map { Self.trimmingSlash(String($0)) })
+        let unaccounted = paths.contains { !staged.contains(Self.trimmingSlash($0)) && !existsOnDisk($0) }
+        if !unaccounted && staged.isSubset(of: selected) {
+            _ = try await run(["commit", "-m", message])
+        } else {
+            _ = try await GitRunner.run(["--literal-pathspecs", "commit", "--only", "-m", message, "--pathspec-from-file=-", "--pathspec-file-nul"], at: url, input: nulSeparated(paths))
+        }
+    }
+
+    private static func trimmingSlash(_ path: String) -> String {
+        path.hasSuffix("/") ? String(path.dropLast()) : path
     }
 
     public func changesDiff(file: GitFile, context: Int = 20) async throws -> String {

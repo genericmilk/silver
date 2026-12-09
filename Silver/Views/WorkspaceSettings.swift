@@ -22,7 +22,7 @@ struct WorkspaceSettings: View {
                 Toggle("Show sidebar when opening a repository", isOn: $preferences.layout.sidebarInitiallyVisible)
                 Toggle("Show branches in the sidebar", isOn: $preferences.layout.showSidebarBranches)
                 Toggle("Show file paths", isOn: $preferences.layout.showFilePaths)
-                Toggle("Show file status labels", isOn: $preferences.layout.showFileStatus)
+                Toggle("Show file status badges", isOn: $preferences.layout.showFileStatus)
             }
             Section {
                 Picker("Commit button", selection: $preferences.layout.commitAction) {

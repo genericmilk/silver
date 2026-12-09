@@ -18,6 +18,8 @@ final class RepositoryStore {
     var isBusy = false
     var error: String?
     var activity = ""
+    /// The step of `activity` that is running right now, such as which part of a refresh.
+    var activityDetail: String?
     var pushProgress: GitTransferProgress?
     var selectedCommitID: String?
     var selectedFileID: String?
@@ -79,7 +81,8 @@ final class RepositoryStore {
 
     func reload() async throws {
         let previousBranch = snapshot?.branch
-        snapshot = try await git.load()
+        defer { activityDetail = nil }
+        snapshot = try await git.load { detail in await MainActor.run { self.activityDetail = detail } }
         if previousBranch != nil, previousBranch != snapshot?.branch { comparison = nil }
         revision += 1
         selection.reconcile(paths: files.map(\.path))
@@ -97,7 +100,7 @@ final class RepositoryStore {
         guard !isBusy else { return }
         isBusy = true
         activity = label
-        defer { isBusy = false; activity = "" }
+        defer { isBusy = false; activity = ""; activityDetail = nil }
         do { try await operation() }
         catch { self.error = error.localizedDescription }
     }
@@ -113,7 +116,7 @@ final class RepositoryStore {
     }
     func unstageAll() async {
         await perform("Unstaging…") {
-            for file in self.staged { try await self.git.unstage(file) }
+            try await self.git.unstage(self.staged)
             try await self.reload()
         }
     }

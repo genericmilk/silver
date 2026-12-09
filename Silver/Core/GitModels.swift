@@ -51,6 +51,17 @@ public struct GitFile: Identifiable, Hashable, Sendable {
         if codes.contains("A") { return "Added" }
         return "Modified"
     }
+    /// The one-letter code shown in the file's status badge.
+    public var statusCode: String {
+        switch status {
+        case "Conflict": "!"
+        case "New": "N"
+        case "Renamed": "R"
+        case "Deleted": "D"
+        case "Added": "A"
+        default: "M"
+        }
+    }
 }
 
 /// A file selected for a commit that is no longer where the change list says it is.
