@@ -47,6 +47,7 @@ public struct GitRepository: Sendable {
         return RepositorySnapshot(root: root, branch: branch, commits: GitParser.history(history), branches: branchList, files: files, ahead: counts.first ?? 0, behind: counts.last ?? 0,
                                   operation: await operation(hasConflicts: files.contains(where: \.isConflicted)),
                                   stash: await silverStash(on: branch),
+                                  stashedCommits: await stashedCommits(on: branch),
                                   defaultBranch: await defaultBranch(remote: remote, branches: branchList),
                                   hosted: await hostedRepository(remote: remote))
     }

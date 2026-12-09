@@ -38,6 +38,17 @@ public struct GitStashEntry: Hashable, Sendable {
     public let date: Date
 }
 
+/// Commits taken off a branch with Stash Commits. They wait on Silver's own refs, with their
+/// messages and authors intact, until they are put back on top of the branch.
+public struct GitStashedCommits: Hashable, Sendable {
+    public let branch: String
+    /// The commit the stashed ones were built on.
+    public let base: String
+    public let tip: String
+    /// Newest first.
+    public let commits: [GitCommit]
+}
+
 /// The branch a repository treats as its main line, preferring the remote's copy.
 public struct GitDefaultBranch: Hashable, Sendable {
     public let name: String
@@ -207,6 +218,88 @@ extension GitRepository {
     }
 
     public func discardStash(_ entry: GitStashEntry) async throws { try await dropStash(entry.hash) }
+
+    // MARK: Stashed commits
+
+    private static func stashedCommitsRef(_ kind: String, _ branch: String) -> String { "refs/silver/stashed-commits/\(kind)/\(branch)" }
+
+    private func resolve(_ ref: String) async -> String? {
+        let hash = (try? await run(["rev-parse", "--verify", "--quiet", ref + "^{commit}"]))?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return hash?.isEmpty == false ? hash : nil
+    }
+
+    private func deleteStashedCommitRefs(_ branch: String, kinds: [String] = ["tip", "base", "restoring"]) async {
+        for kind in kinds { _ = try? await run(["update-ref", "-d", Self.stashedCommitsRef(kind, branch)]) }
+    }
+
+    /// The commits stashed on `branch`. A restore that stopped for conflicts is settled here once it
+    /// finishes: the stash goes away if the branch moved on, and stays if the restore was aborted.
+    public func stashedCommits(on branch: String) async -> GitStashedCommits? {
+        guard let tip = await resolve(Self.stashedCommitsRef("tip", branch)),
+              let base = await resolve(Self.stashedCommitsRef("base", branch)) else { return nil }
+        if let before = await resolve(Self.stashedCommitsRef("restoring", branch)),
+           await operation(hasConflicts: !(await conflictedPaths()).isEmpty) != .cherryPick {
+            if await resolve("HEAD") != before {
+                await deleteStashedCommitRefs(branch)
+                return nil
+            }
+            await deleteStashedCommitRefs(branch, kinds: ["restoring"])
+        }
+        let commits = GitParser.history((try? await run(Self.historyFormat + [base + ".." + tip, "--"])) ?? "")
+        return GitStashedCommits(branch: branch, base: base, tip: tip, commits: commits)
+    }
+
+    /// Takes `commit` and every newer commit off `branch`, keeping uncommitted changes in place.
+    /// Returns how many commits were stashed.
+    @discardableResult
+    public func stashCommits(through commit: String, branch: String) async throws -> Int {
+        try requireRef(commit)
+        try await requireNoOperation()
+        guard await stashedCommits(on: branch) == nil else {
+            throw GitFailure("\(branch) already has stashed commits. Restore or discard them first.")
+        }
+        guard let tip = await resolve("HEAD"), await isAncestor(commit, of: tip) else { throw GitFailure("That commit isn’t on \(branch).") }
+        guard let base = await resolve(commit + "^") else { throw GitFailure("The first commit in a repository can’t be stashed.") }
+        if let upstream = await upstream(), await isAncestor(commit, of: upstream) {
+            throw GitFailure("That commit is already on \(upstream). Only commits you haven’t pushed can be stashed.")
+        }
+        guard try await run(["rev-list", "--merges", base + ".." + tip, "--"]).isEmpty else {
+            throw GitFailure("Merge commits can’t be stashed. Choose a commit newer than the last merge.")
+        }
+        await deleteStashedCommitRefs(branch) // Leftovers of an incomplete stash.
+        let tipRef = Self.stashedCommitsRef("tip", branch), baseRef = Self.stashedCommitsRef("base", branch)
+        _ = try await run(["update-ref", "-m", "Silver: stash commits on \(branch)", tipRef, tip, ""])
+        _ = try await run(["update-ref", "-m", "Silver: stash commits on \(branch)", baseRef, base, ""])
+        do { _ = try await run(["reset", "--keep", base]) }
+        catch {
+            await deleteStashedCommitRefs(branch)
+            throw GitFailure("Your uncommitted changes touch files these commits change. Commit or stash them first.\n\n" + error.localizedDescription)
+        }
+        return await commitCount(from: base, to: tip) ?? 0
+    }
+
+    /// Replays stashed commits on top of the branch, unchanged when the branch hasn't moved since.
+    public func restoreStashedCommits(_ stashed: GitStashedCommits) async throws -> GitMergeOutcome {
+        try await requireNoOperation()
+        guard let head = await resolve("HEAD") else { throw GitFailure("Switch to \(stashed.branch) first.") }
+        let restoringRef = Self.stashedCommitsRef("restoring", stashed.branch)
+        _ = try await run(["update-ref", restoringRef, head])
+        do { _ = try await run(["cherry-pick", "--ff", stashed.base + ".." + stashed.tip]) }
+        catch {
+            let conflicts = await conflictedPaths()
+            // The stash stays until the cherry-pick is continued (and cleared) or aborted (and kept).
+            if !conflicts.isEmpty { return .conflicts(conflicts) }
+            if await operation(hasConflicts: false) == .cherryPick { _ = try? await run(["cherry-pick", "--abort"]) }
+            await deleteStashedCommitRefs(stashed.branch, kinds: ["restoring"])
+            throw GitFailure("The stashed commits couldn’t be restored. They are still stashed, so nothing is lost.\n\n" + error.localizedDescription)
+        }
+        await deleteStashedCommitRefs(stashed.branch)
+        return .merged
+    }
+
+    public func discardStashedCommits(_ stashed: GitStashedCommits) async throws {
+        await deleteStashedCommitRefs(stashed.branch)
+    }
 
     // MARK: Merge, squash and rebase
 

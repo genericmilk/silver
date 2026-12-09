@@ -77,6 +77,83 @@ private struct Repo {
     await #expect(throws: GitFailure.self) { try await r.git.stashAll(branch: "main") }
 }
 
+@Test func stashesAndRestoresCommits() async throws {
+    let r = try await Repo.make()
+    defer { r.clean() }
+    await #expect(throws: GitFailure.self) { try await r.git.stashCommits(through: "HEAD", branch: "main") }
+    try await r.commit("a.txt", "a\n", "Add a")
+    try await r.commit("b.txt", "b\n", "Add b")
+    let original = try await r.git.run(["rev-parse", "HEAD"])
+    let older = try #require(try await r.git.load().commits.first { $0.subject == "Add a" })
+    try r.write("notes.txt", "edited\n")
+    #expect(try await r.git.stashCommits(through: older.id, branch: "main") == 2)
+    var snapshot = try await r.git.load()
+    #expect(snapshot.commits.map(\.subject) == ["First"])
+    #expect(snapshot.files.map(\.path) == ["notes.txt"])
+    let stashed = try #require(snapshot.stashedCommits)
+    #expect(stashed.commits.map(\.subject) == ["Add b", "Add a"])
+    await #expect(throws: GitFailure.self) { try await r.git.stashCommits(through: "HEAD", branch: "main") }
+    #expect(try await r.git.load().stashedCommits != nil)
+
+    // Untouched since stashing, the very same commits come back.
+    #expect(try await r.git.restoreStashedCommits(stashed) == .merged)
+    snapshot = try await r.git.load()
+    #expect(try await r.git.run(["rev-parse", "HEAD"]) == original)
+    #expect(snapshot.stashedCommits == nil)
+    #expect(try r.read("notes.txt") == "edited\n")
+
+    // After the branch moves on, they're replayed on top.
+    _ = try await r.git.run(["checkout", "--", "notes.txt"])
+    try await r.git.stashCommits(through: "HEAD", branch: "main")
+    try await r.commit("c.txt", "c\n", "Add c")
+    #expect(try await r.git.restoreStashedCommits(try #require(try await r.git.load().stashedCommits)) == .merged)
+    #expect(try await r.git.load().commits.map(\.subject) == ["Add b", "Add c", "Add a", "First"])
+}
+
+@Test func stashedCommitsSurviveAbortedRestores() async throws {
+    let r = try await Repo.make()
+    defer { r.clean() }
+    try await r.commit("notes.txt", "mine\n", "Mine")
+    try await r.git.stashCommits(through: "HEAD", branch: "main")
+    try await r.commit("notes.txt", "theirs\n", "Theirs")
+    let stashed = try #require(try await r.git.load().stashedCommits)
+    #expect(try await r.git.restoreStashedCommits(stashed) == .conflicts(["notes.txt"]))
+    var snapshot = try await r.git.load()
+    #expect(snapshot.operation == .cherryPick)
+    #expect(snapshot.stashedCommits != nil)
+    try await r.git.abortOperation(.cherryPick)
+    snapshot = try await r.git.load()
+    #expect(snapshot.commits.first?.subject == "Theirs")
+    #expect(snapshot.stashedCommits == stashed)
+
+    // Finishing the restore clears the stash.
+    #expect(try await r.git.restoreStashedCommits(stashed) == .conflicts(["notes.txt"]))
+    try await r.git.resolveConflict("notes.txt", using: .theirs)
+    #expect(try await r.git.continueOperation(.cherryPick) == .merged)
+    snapshot = try await r.git.load()
+    #expect(snapshot.commits.map(\.subject) == ["Mine", "Theirs", "First"])
+    #expect(snapshot.stashedCommits == nil)
+}
+
+@Test func refusesToStashPushedOrConflictingCommits() async throws {
+    let r = try await Repo.make()
+    defer { r.clean() }
+    let remote = r.url.appendingPathExtension("remote")
+    defer { try? FileManager.default.removeItem(at: remote) }
+    _ = try await GitRunner.run(["init", "--bare", "-q", remote.path], at: r.url)
+    _ = try await r.git.run(["remote", "add", "origin", remote.path])
+    try await r.commit("a.txt", "a\n", "Pushed")
+    _ = try await r.git.run(["push", "-q", "-u", "origin", "main"])
+    await #expect(throws: GitFailure.self) { try await r.git.stashCommits(through: "HEAD", branch: "main") }
+    try await r.commit("a.txt", "local\n", "Local")
+    try r.write("a.txt", "uncommitted\n")
+    await #expect(throws: GitFailure.self) { try await r.git.stashCommits(through: "HEAD", branch: "main") }
+    let snapshot = try await r.git.load()
+    #expect(snapshot.commits.first?.subject == "Local")
+    #expect(snapshot.stashedCommits == nil)
+    #expect(try r.read("a.txt") == "uncommitted\n")
+}
+
 @Test func mergesSquashesAndComparesBranches() async throws {
     let r = try await Repo.make()
     defer { r.clean() }

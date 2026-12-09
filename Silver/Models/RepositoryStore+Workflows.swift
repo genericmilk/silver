@@ -87,6 +87,47 @@ extension RepositoryStore {
         }
     }
 
+    /// How many of the newest commits can be stashed: ones that aren't pushed, newer than any merge
+    /// and not the repository's first commit. None while commits are already stashed on this branch.
+    var stashableCommitCount: Int {
+        guard let snapshot, let branch = currentBranch, snapshot.stashedCommits == nil else { return 0 }
+        let commits = snapshot.commits
+        var limit = branch.upstream.isEmpty ? commits.count : snapshot.ahead
+        if let merge = commits.firstIndex(where: { $0.parents.count > 1 }) { limit = min(limit, merge) }
+        if let first = commits.firstIndex(where: \.parents.isEmpty) { limit = min(limit, first) }
+        return min(limit, commits.count)
+    }
+
+    /// Takes `commit` and every newer one off the current branch until they're restored.
+    func stashCommits(through commit: GitCommit) async {
+        guard let branch = currentBranch?.name else { return }
+        await perform("Stashing commits…") {
+            do { try await self.git.stashCommits(through: commit.id, branch: branch) }
+            catch { try? await self.reload(); throw error }
+            self.selectedCommitID = nil
+            try await self.reload()
+        }
+    }
+
+    func restoreStashedCommits() async {
+        guard let stashed = snapshot?.stashedCommits else { return }
+        await perform("Restoring commits…") {
+            let outcome: GitMergeOutcome
+            do { outcome = try await self.git.restoreStashedCommits(stashed) }
+            catch { try? await self.reload(); throw error }
+            self.selectedCommitID = nil
+            try await self.reload()
+            if case .conflicts = outcome { self.report(outcome, ref: "") }
+        }
+    }
+
+    func discardStashedCommits(_ stashed: GitStashedCommits) async {
+        await perform("Discarding stashed commits…") {
+            try await self.git.discardStashedCommits(stashed)
+            try await self.reload()
+        }
+    }
+
     // MARK: Merging
 
     func merge(_ ref: String, squash: Bool) async {

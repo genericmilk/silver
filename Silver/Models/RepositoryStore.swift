@@ -53,6 +53,7 @@ final class RepositoryStore {
     var pendingForcePush = false
     var pendingAbort: GitOperation?
     var pendingStashDiscard: GitStashEntry?
+    var pendingStashedCommitsDiscard: GitStashedCommits?
     /// History shows these commits instead of the branch's own while comparing to another branch.
     var comparison: GitComparison?
     var comparisonShowsAhead = false

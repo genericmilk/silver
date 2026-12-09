@@ -168,6 +168,10 @@ struct RepositoryCommands: Commands {
             .keyboardShortcut(.delete, modifiers: [.command, .shift]).disabled(!ready || !hasChanges)
         Button("Stash All Changes") { Task { await store?.stashAll() } }
             .keyboardShortcut("s", modifiers: [.command, .shift]).disabled(!idle || !hasChanges || !onBranch)
+        Button("Stash Latest Commit") { if let store, let commit = store.snapshot?.commits.first { Task { await store.stashCommits(through: commit) } } }
+            .disabled(!idle || (store?.stashableCommitCount ?? 0) == 0)
+        Button("Restore Stashed Commits") { Task { await store?.restoreStashedCommits() } }
+            .disabled(!idle || store?.snapshot?.stashedCommits == nil)
         Divider()
         Button("Update from \(store?.defaultBranch?.name ?? "main")") { Task { await store?.updateFromDefaultBranch() } }
             .keyboardShortcut("u", modifiers: [.command, .shift]).disabled(!idle || !onBranch || isDefault || store?.defaultBranch == nil)

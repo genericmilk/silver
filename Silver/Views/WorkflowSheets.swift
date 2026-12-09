@@ -401,6 +401,27 @@ struct StashBanner: View {
     }
 }
 
+struct StashedCommitsBanner: View {
+    let store: RepositoryStore
+    let stashed: GitStashedCommits
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "tray.full").foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(stashed.commits.count == 1 ? "1 Stashed Commit" : "\(stashed.commits.count) Stashed Commits").font(.callout.weight(.semibold))
+                Text(stashed.commits.first?.subject ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }.help(stashed.commits.map(\.subject).joined(separator: "\n"))
+            Spacer(minLength: 4)
+            Button("Discard…") { store.pendingStashedCommitsDiscard = stashed }
+            Button("Restore") { Task { await store.restoreStashedCommits() } }
+        }
+        .controlSize(.small)
+        .padding(.horizontal, 16).padding(.vertical, 8)
+        .background(Color.primary.opacity(0.04))
+        .disabled(store.isBusy || store.isGenerating || store.operation != nil)
+    }
+}
+
 /// Sits above History's list while it shows the commits that differ from another branch.
 struct ComparisonBar: View {
     @Bindable var store: RepositoryStore
@@ -476,6 +497,10 @@ private struct RepositoryConfirmations: ViewModifier {
                 Button("Discard Stash", role: .destructive) { Task { await store.discardStash(stash) } }
                 Button("Cancel", role: .cancel) { }
             } message: { _ in Text("The stashed changes are deleted and can’t be restored from Silver.") }
+            .confirmationDialog("Discard stashed commits?", isPresented: Binding(get: { store.pendingStashedCommitsDiscard != nil }, set: { if !$0 { store.pendingStashedCommitsDiscard = nil } }), titleVisibility: .visible, presenting: store.pendingStashedCommitsDiscard) { stashed in
+                Button(stashed.commits.count == 1 ? "Discard Commit" : "Discard \(stashed.commits.count) Commits", role: .destructive) { Task { await store.discardStashedCommits(stashed) } }
+                Button("Cancel", role: .cancel) { }
+            } message: { _ in Text("The stashed commits are deleted and can’t be restored from Silver.") }
             .confirmationDialog("Publish “\(store.snapshot?.branch ?? "this branch")”?", isPresented: Binding(get: { store.pendingPublish != nil }, set: { if !$0 { store.pendingPublish = nil } }), titleVisibility: .visible, presenting: store.pendingPublish) { _ in
                 Button("Publish & Push") { Task { await store.publishBranch() } }
                 Button("Cancel", role: .cancel) { store.createPullRequestAfterPublish = false }

@@ -16,6 +16,10 @@ struct HistoryView: View {
                 TextField("Search commits", text: $store.search).textFieldStyle(.roundedBorder).padding(.horizontal, 14).padding(.bottom, 12)
                 if let comparison = store.comparison { ComparisonBar(store: store, comparison: comparison) }
                 Divider()
+                if let stashed = store.snapshot?.stashedCommits {
+                    StashedCommitsBanner(store: store, stashed: stashed)
+                    Divider()
+                }
                 if store.commits.isEmpty {
                     if store.comparison != nil && store.search.isEmpty {
                         ContentUnavailableView(store.comparisonShowsAhead ? "Nothing Ahead" : "Nothing Behind", systemImage: "checkmark.circle", description: Text(store.comparisonShowsAhead ? "This branch has no commits the other branch is missing." : "This branch already has every commit from the other branch."))
@@ -45,6 +49,12 @@ struct HistoryView: View {
                                 .contextMenu {
                                     Button("Copy Commit ID") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(commit.id, forType: .string) }
                                     Button("Copy Commit Message") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(commit.subject + (commit.body.isEmpty ? "" : "\n\n" + commit.body), forType: .string) }
+                                    if store.comparison == nil, let index = store.snapshot?.commits.firstIndex(where: { $0.id == commit.id }) {
+                                        Divider()
+                                        Button(index == 0 ? "Stash Commit" : "Stash This and \(index) Newer \(index == 1 ? "Commit" : "Commits")") {
+                                            Task { await store.stashCommits(through: commit) }
+                                        }.disabled(index >= store.stashableCommitCount || !store.isReady || store.operation != nil)
+                                    }
                                 }
                         }
                     }.listStyle(.inset)
