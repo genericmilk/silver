@@ -7,7 +7,9 @@ public enum GitRunner {
     }
 
     public static func runData(_ arguments: [String], at directory: URL? = nil, maximumBytes: Int? = nil, input: Data? = nil, progress: (@Sendable (String) async -> Void)? = nil) async throws -> Data {
-        try await Task.detached(priority: .userInitiated) {
+        // Task-locals don't reach detached tasks, so capture the interruption first.
+        let interruption = GitInterruption.current
+        return try await Task.detached(priority: .userInitiated) {
             let outputDirectory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
             try FileManager.default.createDirectory(at: outputDirectory, withIntermediateDirectories: true)
             defer { try? FileManager.default.removeItem(at: outputDirectory) }
@@ -41,6 +43,7 @@ public enum GitRunner {
             process.standardOutput = outHandle
             process.standardError = errHandle
             try process.run()
+            interruption?.started(process)
             if let progress {
                 let outReader = try FileHandle(forReadingFrom: stdout)
                 let errReader = try FileHandle(forReadingFrom: stderr)
@@ -59,6 +62,7 @@ public enum GitRunner {
             } else {
                 process.waitUntilExit()
             }
+            if interruption?.finished(process) == true { throw GitInterrupted() }
             guard process.terminationStatus == 0 else {
                 let message = String(decoding: try Data(contentsOf: stderr), as: UTF8.self)
                     .trimmingCharacters(in: .whitespacesAndNewlines)

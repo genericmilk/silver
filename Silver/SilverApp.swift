@@ -90,7 +90,7 @@ struct RepositoryCommands: Commands {
     @AppStorage(ExternalApps.terminalKey) private var terminalChoice = ""
 
     var body: some Commands {
-        // ⌘P is Push, as in other Git apps, so switching projects lives on ⌘T.
+        // ⌘P is Push, as in other Git apps, so switching projects lives on ⌘T (and ⌘K, handled in RepositoryView).
         CommandGroup(replacing: .printItem) {
             Button("Switch Project…") { store?.showProjectSwitcher.toggle() }
                 .keyboardShortcut("t")

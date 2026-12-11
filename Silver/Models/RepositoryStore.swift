@@ -21,6 +21,9 @@ final class RepositoryStore {
     /// The step of `activity` that is running right now, such as which part of a refresh.
     var activityDetail: String?
     var pushProgress: GitTransferProgress?
+    /// Set while an operation that can be cancelled is running.
+    private(set) var interruption: GitInterruption?
+    private(set) var isCancelling = false
     var selectedCommitID: String?
     var selectedFileID: String?
     var summary = "" { didSet { saveDraft() } }
@@ -101,9 +104,22 @@ final class RepositoryStore {
         guard !isBusy else { return }
         isBusy = true
         activity = label
-        defer { isBusy = false; activity = ""; activityDetail = nil }
-        do { try await operation() }
+        let interruption = GitInterruption()
+        self.interruption = interruption
+        defer { isBusy = false; activity = ""; activityDetail = nil; self.interruption = nil; isCancelling = false }
+        do { try await GitInterruption.$current.withValue(interruption) { try await operation() } }
+        catch is GitInterrupted {
+            // Cancelling isn't a failure. Refresh, since the operation may have got partway.
+            try? await reload()
+        }
         catch { self.error = error.localizedDescription }
+    }
+
+    /// Stops the running operation at the Git command it's waiting on.
+    func cancelOperation() {
+        guard let interruption, !isCancelling else { return }
+        isCancelling = true
+        interruption.interrupt()
     }
 
     func stage(_ file: GitFile) async {

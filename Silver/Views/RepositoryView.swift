@@ -41,10 +41,10 @@ struct RepositoryView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 if let progress = store.pushProgress {
                     Divider()
-                    PushProgressView(progress: progress)
+                    PushProgressView(store: store, progress: progress)
                 } else if showActivity && store.isBusy {
                     Divider()
-                    ActivityProgressView(activity: store.activity, detail: store.activityDetail)
+                    ActivityProgressView(store: store)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
@@ -92,6 +92,12 @@ struct RepositoryView: View {
                 .padding(.leading, 44).padding(.top, preferences.windowFullScreen ? 8 : 40)
                 .popover(isPresented: Binding(get: { store.showProjectSwitcher && !store.sidebarVisible }, set: { store.showProjectSwitcher = $0 }), arrowEdge: .bottom) { ProjectSwitcherView() }
                 .allowsHitTesting(false)
+        }
+        .background {
+            // ⌘K also opens the switcher, as in other apps' quick switchers. The menu item shows ⌘T.
+            Button("") { store.showProjectSwitcher.toggle() }.keyboardShortcut("k")
+                .opacity(0).allowsHitTesting(false).accessibilityHidden(true)
+                .disabled(store.isBusy || store.isGenerating)
         }
         .focusedSceneValue(\.repositoryStore, store)
     }
@@ -153,7 +159,7 @@ struct RepositoryView: View {
                     Spacer(minLength: 4)
                     Image(systemName: "chevron.up.chevron.down").font(.caption2).foregroundStyle(.tertiary)
                 }.padding(14).contentShape(Rectangle())
-            }.buttonStyle(.plain).padding(.top, preferences.windowFullScreen ? 0 : 52).help("Switch Project (⌘T)")
+            }.buttonStyle(.plain).padding(.top, preferences.windowFullScreen ? 0 : 52).help("Switch Project (⌘T or ⌘K)")
                 .disabled(store.isBusy || store.isGenerating)
                 .popover(isPresented: Binding(get: { store.showProjectSwitcher && store.sidebarVisible }, set: { store.showProjectSwitcher = $0 }), arrowEdge: .trailing) { ProjectSwitcherView() }
                 .contextMenu { Button("Customise Project…") { library.editingProject = library.activeProject } }
@@ -245,11 +251,26 @@ struct NewBranchView: View {
     }
 }
 
+/// The Cancel button shown above a progress bar, on the right of its label.
+struct OperationCancelButton: View {
+    let store: RepositoryStore
+    var body: some View {
+        if store.interruption != nil {
+            Button(store.isCancelling ? "Cancelling…" : "Cancel") { store.cancelOperation() }
+                .buttonStyle(.borderless).controlSize(.small)
+                .keyboardShortcut(".", modifiers: .command)
+                .disabled(store.isCancelling)
+                .help("Stop the Git command that’s running (⌘.)")
+        }
+    }
+}
+
 /// An indeterminate bar for operations that can't report a fraction, naming the step that is running.
 struct ActivityProgressView: View {
-    let activity: String
-    let detail: String?
+    let store: RepositoryStore
     var body: some View {
+        let activity = store.activity
+        let detail = store.activityDetail
         VStack(spacing: 6) {
             HStack(spacing: 8) {
                 if let detail {
@@ -259,6 +280,7 @@ struct ActivityProgressView: View {
                     Text(activity)
                 }
                 Spacer()
+                OperationCancelButton(store: store)
             }.font(.caption).lineLimit(1)
             ProgressView().progressViewStyle(.linear)
                 .accessibilityLabel(detail ?? activity)
@@ -267,6 +289,7 @@ struct ActivityProgressView: View {
 }
 
 struct PushProgressView: View {
+    let store: RepositoryStore
     let progress: GitTransferProgress
     var body: some View {
         VStack(spacing: 6) {
@@ -278,7 +301,8 @@ struct PushProgressView: View {
                 Spacer()
                 if let transferred = progress.transferred { Text(transferred).foregroundStyle(.secondary) }
                 if let speed = progress.speed { Text(speed).monospacedDigit().foregroundStyle(.secondary) }
-            }.font(.caption)
+                OperationCancelButton(store: store)
+            }.font(.caption).lineLimit(1)
             ProgressView(value: progress.fraction).progressViewStyle(.linear)
                 .accessibilityLabel(progress.phase)
         }.padding(.horizontal, 16).padding(.vertical, 10)

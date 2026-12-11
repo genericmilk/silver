@@ -47,6 +47,7 @@ struct AppearanceSettings: View {
                 Toggle("Animate project icons", isOn: $preferences.layout.animateIcons)
                 Button("Reset Appearance & Workspace") { preferences.resetAppearance() }
             }
+            SettingsSharingSection()
         }.formStyle(.grouped)
     }
 }

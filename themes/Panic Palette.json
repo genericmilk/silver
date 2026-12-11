@@ -1,0 +1,61 @@
+{
+  "format" : "silver-settings",
+  "version" : 1,
+  "kind" : "theme",
+  "appearance" : "dark",
+  "accent" : "teal",
+  "options" : {
+    "diffBackgrounds" : true,
+    "syntaxHighlighting" : true,
+    "syntaxOnChangedLines" : true,
+    "useProjectAccent" : false,
+    "editorPalette" : {
+      "dark" : {
+        "background" : "#111C2A",
+        "text" : "#FFFFFF",
+        "secondaryText" : "#838C95",
+        "lineNumbers" : "#676F79",
+        "gutterBackground" : "#0B131D",
+        "fileBackground" : "#20344B",
+        "separator" : "#2D4562",
+        "fold" : "#63CCE3",
+        "addition" : "#3BEB2A",
+        "deletion" : "#F82939",
+        "additionText" : "#FFFFFF",
+        "deletionText" : "#FFFFFF",
+        "additionBackground" : "#0AC70026",
+        "deletionBackground" : "#D10C212E",
+        "keyword" : "#F82939",
+        "string" : "#3BEB2A",
+        "comment" : "#838C95",
+        "number" : "#FCC146",
+        "type" : "#4FAFC3",
+        "function" : "#63CCE3",
+        "variable" : "#EFAC25"
+      },
+      "light" : {
+        "background" : "#FFFFFF",
+        "text" : "#111C29",
+        "secondaryText" : "#676F79",
+        "lineNumbers" : "#838C95",
+        "gutterBackground" : "#F3F5F7",
+        "fileBackground" : "#E6EBF0",
+        "separator" : "#C9CED3",
+        "fold" : "#2D4562",
+        "addition" : "#0AC700",
+        "deletion" : "#D10C21",
+        "additionText" : "#111C29",
+        "deletionText" : "#111C29",
+        "additionBackground" : "#0AC7001F",
+        "deletionBackground" : "#D10C211A",
+        "keyword" : "#5635A6",
+        "string" : "#D10C21",
+        "comment" : "#838C95",
+        "number" : "#6F4EBC",
+        "type" : "#20344B",
+        "function" : "#2D4562",
+        "variable" : "#454640"
+      }
+    }
+  }
+}
